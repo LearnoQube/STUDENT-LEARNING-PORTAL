@@ -74,7 +74,7 @@ const createTransporter = async () => {
  */
 const sendEmailMessage = async ({ to, subject, text, html, label = 'Email', devOtp }) => {
   const rawFrom = process.env.EMAIL_FROM || '"LearnoQube Portal" <noreply@learnoqube.com>';
-  //test purpose
+
   if (process.env.BREVO_API_KEY) {
     const sender = parseFromAddress(rawFrom);
     const payload = {
