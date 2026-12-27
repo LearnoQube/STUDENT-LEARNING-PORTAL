@@ -72,6 +72,8 @@ const createTransporter = async () => {
  * 2) SMTP via Nodemailer when SMTP_HOST, SMTP_USER, and SMTP_PASS are set
  * 3) Ethereal test server fallback in local development
  */
+
+//test
 const sendEmailMessage = async ({ to, subject, text, html, label = 'Email', devOtp }) => {
   const rawFrom = process.env.EMAIL_FROM || '"LearnoQube Portal" <noreply@learnoqube.com>';
 
