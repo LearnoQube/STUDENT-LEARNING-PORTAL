@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { subscriptionAPI } from '../../services/api';
 import { getYoutubeThumbnail } from '../../utils/youtubeHelper';
+import { useAuth } from '../../context/AuthContext';
 
 const ALL_SUBJECTS = ['Telugu', 'Hindi', 'English', 'Maths', 'Physics', 'Chemistry', 'Biology', 'Social'];
 
@@ -67,6 +68,7 @@ const SubscriptionPaywallModal = ({
   inline = false
 }) => {
   const navigate = useNavigate();
+  const { setSubscriptionState } = useAuth();
   const targetItem = item || video;
   const resolvedType = itemType === 'material' || itemType === 'quiz' ? itemType : 'video';
 
@@ -300,8 +302,7 @@ const SubscriptionPaywallModal = ({
       const finalPlan = savedSub?.active_plan || accent.planName;
       const finalSubjects = savedSub?.subscribed_subjects || nextSubjects;
 
-      localStorage.setItem('activePlan', finalPlan);
-      localStorage.setItem('subscribedSubjects', JSON.stringify(finalSubjects));
+      setSubscriptionState(finalSubjects, finalPlan);
 
       setStatusMessage(`Subscription activated! Unlocking ${resolvedType}...`);
 
@@ -335,8 +336,7 @@ const SubscriptionPaywallModal = ({
       const subjects = subData?.subscribed_subjects || [];
       const plan = subData?.active_plan || 'Free Trial';
 
-      localStorage.setItem('subscribedSubjects', JSON.stringify(subjects));
-      localStorage.setItem('activePlan', plan);
+      setSubscriptionState(subjects, plan);
 
       const hasSubject =
         canonicalSubject &&

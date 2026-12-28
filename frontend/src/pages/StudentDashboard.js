@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { courseAPI, analyticsAPI } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 
 // Sub-components
 import StudentLayout from '../layouts/StudentLayout';
@@ -24,6 +25,7 @@ import {
 const StudentDashboard = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { subscribedSubjects, subscriptionLoading } = useAuth();
 
   // Data Fetching States
   const [dashboardData, setDashboardData] = useState(null);
@@ -105,7 +107,7 @@ const StudentDashboard = () => {
           )}
 
           {/* Subscribed Subjects check alert */}
-          {(JSON.parse(localStorage.getItem('subscribedSubjects') || '[]')).length === 0 && (
+          {!subscriptionLoading && subscribedSubjects.length === 0 && (
             <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-amber-50 dark:bg-amber-955/20 border border-amber-200 dark:border-amber-900/50 p-4.5 rounded-3xl text-xs shadow-md">
               <div className="flex items-center gap-3">
                 <AlertCircle className="w-5 h-5 text-amber-500 shrink-0" />

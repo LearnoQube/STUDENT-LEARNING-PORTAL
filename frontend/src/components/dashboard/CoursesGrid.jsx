@@ -4,6 +4,7 @@ import { ArrowRight, PlayCircle, Radio, ExternalLink } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { liveClassAPI } from '../../services/api';
 import { getSafeGoogleMeetUrl } from '../../utils/googleMeetHelper';
+import { useAuth } from '../../context/AuthContext';
 
 const subjectsMatch = (a, b) => {
   const aNorm = String(a || '').trim().toLowerCase();
@@ -16,6 +17,7 @@ const subjectsMatch = (a, b) => {
 };
 
 const CoursesGrid = ({ courses = [], loading = false, searchQuery = '' }) => {
+  const { subscribedSubjects, subscriptionLoading } = useAuth();
   const [liveClasses, setLiveClasses] = useState([]);
 
   useEffect(() => {
@@ -102,7 +104,7 @@ const CoursesGrid = ({ courses = [], loading = false, searchQuery = '' }) => {
     show: { opacity: 1, scale: 1, transition: { type: 'spring', stiffness: 80 } }
   };
 
-  if (loading) {
+  if (loading || subscriptionLoading) {
     return (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         {[1, 2, 3, 4].map((idx) => (
@@ -114,7 +116,7 @@ const CoursesGrid = ({ courses = [], loading = false, searchQuery = '' }) => {
 
   // Restrict to standard 8 subjects & filter based on search query and subscription list
   const allowedSubjects = ['TELUGU', 'HINDI', 'ENGLISH', 'SOCIAL', 'PHYSICS', 'CHEMISTRY', 'MATHS', 'BIOLOGY', 'SOCIAL STUDIES'];
-  const subscribed = JSON.parse(localStorage.getItem('subscribedSubjects') || '[]');
+  const subscribed = subscribedSubjects;
 
   const filteredCourses = courses.filter(course => {
     const isAllowed = allowedSubjects.includes(course.subject?.toUpperCase());

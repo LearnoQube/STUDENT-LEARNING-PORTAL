@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDialog } from '../context/DialogContext';
+import { useAuth } from '../context/AuthContext';
 import StudentLayout from '../layouts/StudentLayout';
 import PageHeader from '../components/layout/PageHeader';
 import { 
@@ -15,9 +16,16 @@ import { subscriptionAPI } from '../services/api';
 const Subscription = () => {
   const navigate = useNavigate();
   const { showAlert } = useDialog();
+  const { activePlan, setSubscriptionState } = useAuth();
 
   // Subscription states
-  const [currentPlan, setCurrentPlan] = useState(() => localStorage.getItem('activePlan') || 'Free Trial');
+  const [currentPlan, setCurrentPlan] = useState(() => activePlan || localStorage.getItem('activePlan') || 'Free Trial');
+
+  React.useEffect(() => {
+    if (activePlan) {
+      setCurrentPlan(activePlan);
+    }
+  }, [activePlan]);
   const [prices, setPrices] = useState({ monthly: 299, yearly: 2499 });
   const [subjectPricesMonthly, setSubjectPricesMonthly] = useState({
     Telugu: 30, Hindi: 30, English: 30, Maths: 50, Physics: 40, Chemistry: 40, Biology: 40, Social: 39
@@ -116,9 +124,8 @@ const Subscription = () => {
       setShowSubjectModal(false);
       setShowSuccessModal(true);
 
-      // Save active plan to localStorage
-      localStorage.setItem('activePlan', selectedPlanName);
-      localStorage.setItem('subscribedSubjects', JSON.stringify(orderedSubjects));
+      // Save active plan to AuthContext & localStorage
+      setSubscriptionState(orderedSubjects, selectedPlanName);
       setCurrentPlan(selectedPlanName);
     } catch (err) {
       console.error('Failed to create subscription on backend:', err);
