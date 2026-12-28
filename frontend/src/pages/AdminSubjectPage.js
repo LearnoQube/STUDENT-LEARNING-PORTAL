@@ -24,7 +24,9 @@ import {
   ListVideo,
   ArrowLeft,
   Layers,
-  Radio
+  Radio,
+  Lock,
+  Unlock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomSelect from '../components/dashboard/CustomSelect';
@@ -228,6 +230,14 @@ const AdminSubjectPage = () => {
   const [showAttemptsModal, setShowAttemptsModal] = useState(false);
   const [modalQuiz, setModalQuiz] = useState(null);
   const [modalAttempts, setModalAttempts] = useState([]);
+  const [modalSolutionsMeta, setModalSolutionsMeta] = useState({
+    solutions_released: false,
+    all_submitted: false,
+    submitted_count: 0,
+    total_assigned: 0
+  });
+  const [updatingSolutionRelease, setUpdatingSolutionRelease] = useState(false);
+  const [updatingStudentSolutionId, setUpdatingStudentSolutionId] = useState(null);
   const [loadingAttempts, setLoadingAttempts] = useState(false);
   const [resettingAttemptId, setResettingAttemptId] = useState(null);
 
@@ -364,7 +374,8 @@ const AdminSubjectPage = () => {
             chapter: q.chapter || '1',
             difficulty: q.difficulty || 'Medium',
             class: q.class || 'All Classes',
-            visibility: q.visibility || 'Premium Only'
+            visibility: q.visibility || 'Premium Only',
+            solutions_released: Boolean(q.solutions_released)
           };
         }));
         setQuizzes(mappedQuizzes);
@@ -429,9 +440,21 @@ const AdminSubjectPage = () => {
         const data = await response.json();
         setModalAttempts(data.attempts || []);
         setModalResponses(data.responses || []);
+        setModalSolutionsMeta({
+          solutions_released: Boolean(data.solutions_released),
+          all_submitted: Boolean(data.all_submitted),
+          submitted_count: data.submitted_count ?? 0,
+          total_assigned: data.total_assigned ?? 0
+        });
       } else {
         setModalAttempts([]);
         setModalResponses([]);
+        setModalSolutionsMeta({
+          solutions_released: false,
+          all_submitted: false,
+          submitted_count: 0,
+          total_assigned: 0
+        });
       }
     } catch (err) {
       console.error('Error fetching quiz attempts:', err);
@@ -464,6 +487,69 @@ const AdminSubjectPage = () => {
     }
   };
 
+  const handleToggleQuizSolutionsRelease = async () => {
+    if (!modalQuiz) return;
+    const nextReleased = !modalSolutionsMeta.solutions_released;
+    setUpdatingSolutionRelease(true);
+    try {
+      const response = await fetch(`${getApiUrl()}/quizzes/${modalQuiz.id}/solutions-release`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ released: nextReleased })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to update solutions release');
+      }
+      setModalSolutionsMeta(prev => ({
+        ...prev,
+        solutions_released: Boolean(data.solutions_released),
+        all_submitted: Boolean(data.all_submitted),
+        submitted_count: data.submitted_count ?? prev.submitted_count,
+        total_assigned: data.total_assigned ?? prev.total_assigned
+      }));
+      loadRealQuizzes();
+    } catch (err) {
+      alert('Error updating solutions release: ' + err.message);
+    } finally {
+      setUpdatingSolutionRelease(false);
+    }
+  };
+
+  const handleToggleStudentSolutions = async (attempt) => {
+    if (!modalQuiz || !attempt?.student_id) return;
+    const nextEnabled = !attempt.solutions_enabled;
+    setUpdatingStudentSolutionId(attempt.student_id);
+    try {
+      const response = await fetch(`${getApiUrl()}/quizzes/${modalQuiz.id}/students/${attempt.student_id}/solutions`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ enabled: nextEnabled })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to update student solution access');
+      }
+      setModalAttempts(prev =>
+        prev.map(a =>
+          a.student_id === attempt.student_id
+            ? { ...a, solutions_enabled: Boolean(data.solutions_enabled) }
+            : a
+        )
+      );
+    } catch (err) {
+      alert('Error updating student solution access: ' + err.message);
+    } finally {
+      setUpdatingStudentSolutionId(null);
+    }
+  };
+
   const handleResetAttempt = async (attemptId) => {
     if (!window.confirm('Are you sure you want to reset this student\'s attempt? This will permanently delete their score and answers, allowing them to retake the quiz.')) {
       return;
@@ -488,6 +574,12 @@ const AdminSubjectPage = () => {
           if (res.ok) {
             const data = await res.json();
             setModalAttempts(data.attempts || []);
+            setModalSolutionsMeta({
+              solutions_released: Boolean(data.solutions_released),
+              all_submitted: Boolean(data.all_submitted),
+              submitted_count: data.submitted_count ?? 0,
+              total_assigned: data.total_assigned ?? 0
+            });
           }
         }
         // Refresh parent quiz table
@@ -3444,7 +3536,57 @@ const AdminSubjectPage = () => {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto py-4 text-xs font-semibold">
+              <div className="flex-1 overflow-y-auto py-4 text-xs font-semibold space-y-4">
+                {/* Solutions Release Control Bar */}
+                {!loadingAttempts && (
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
+                    <div className="flex items-start gap-2.5">
+                      {modalSolutionsMeta.solutions_released || modalSolutionsMeta.all_submitted ? (
+                        <Unlock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <Lock className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                      )}
+                      <div>
+                        <p className="text-xs font-black text-slate-800 dark:text-slate-100">
+                          {modalSolutionsMeta.solutions_released
+                            ? 'Solutions Released to Everyone'
+                            : modalSolutionsMeta.all_submitted
+                              ? 'All Assigned Students Submitted — Solutions Unlocked'
+                              : 'Solutions Locked Until All Students Submit'}
+                        </p>
+                        <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
+                          {modalSolutionsMeta.total_assigned > 0
+                            ? `${modalSolutionsMeta.submitted_count} / ${modalSolutionsMeta.total_assigned} assigned students submitted`
+                            : 'No assigned students recorded yet'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={updatingSolutionRelease}
+                      onClick={handleToggleQuizSolutionsRelease}
+                      className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all shrink-0 cursor-pointer disabled:opacity-50 ${
+                        modalSolutionsMeta.solutions_released
+                          ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
+                          : 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
+                      }`}
+                    >
+                      {modalSolutionsMeta.solutions_released ? (
+                        <>
+                          <Lock className="w-3.5 h-3.5" />
+                          {updatingSolutionRelease ? 'Updating...' : 'Lock for Everyone'}
+                        </>
+                      ) : (
+                        <>
+                          <Unlock className="w-3.5 h-3.5" />
+                          {updatingSolutionRelease ? 'Updating...' : 'Enable for Everyone'}
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+
                 {loadingAttempts ? (
                   <div className="flex flex-col items-center justify-center py-16 space-y-3">
                     <div className="w-8 h-8 rounded-full border-4 border-indigo-500 border-t-transparent animate-spin" />
@@ -3472,6 +3614,7 @@ const AdminSubjectPage = () => {
                           <th className="py-3 px-4 text-center">Score</th>
                           <th className="py-3 px-4 text-center">Percentage</th>
                           <th className="py-3 px-4 text-center">Status</th>
+                          <th className="py-3 px-4 text-center">Solutions</th>
                           <th className="py-3 px-4 text-center">Actions</th>
                         </tr>
                       </thead>
@@ -3516,6 +3659,41 @@ const AdminSubjectPage = () => {
                                 >
                                   {isPassed ? 'Passed' : 'Failed'}
                                 </span>
+                              </td>
+                              <td className="py-3.5 px-4 text-center">
+                                {modalSolutionsMeta.solutions_released || modalSolutionsMeta.all_submitted ? (
+                                  <span
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/40"
+                                    title={modalSolutionsMeta.solutions_released ? 'Unlocked via global release' : 'Unlocked because all assigned students submitted'}
+                                  >
+                                    <Unlock className="w-3 h-3" />
+                                    Unlocked
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={updatingStudentSolutionId === attempt.student_id}
+                                    onClick={() => handleToggleStudentSolutions(attempt)}
+                                    className={`inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border transition-all cursor-pointer disabled:opacity-50 ${
+                                      attempt.solutions_enabled
+                                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100'
+                                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-600'
+                                    }`}
+                                    title={attempt.solutions_enabled ? 'Click to lock solutions for this student' : 'Click to enable solutions for this student'}
+                                  >
+                                    {attempt.solutions_enabled ? (
+                                      <>
+                                        <Unlock className="w-3 h-3" />
+                                        {updatingStudentSolutionId === attempt.student_id ? '...' : 'Enabled'}
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Lock className="w-3 h-3" />
+                                        {updatingStudentSolutionId === attempt.student_id ? '...' : 'Enable'}
+                                      </>
+                                    )}
+                                  </button>
+                                )}
                               </td>
                               <td className="py-3.5 px-4 text-center">
                                 <button
@@ -3676,8 +3854,9 @@ const AdminSubjectPage = () => {
                           )}
 
                           {q.explanation && (
-                            <div className="mt-3 text-[10px] text-slate-450 dark:text-slate-500 font-semibold italic pl-1 leading-relaxed">
-                              <strong>Explanation:</strong> {q.explanation}
+                            <div className="mt-3 text-[11px] text-slate-600 dark:text-slate-300 font-semibold pl-1 leading-relaxed">
+                              <strong className="block mb-1 text-slate-500 dark:text-slate-400">Explanation:</strong>
+                              <RichQuizContent content={q.explanation} />
                             </div>
                           )}
                         </div>
@@ -3884,8 +4063,9 @@ const AdminSubjectPage = () => {
                           )}
 
                           {q.explanation && (
-                            <div className="mt-3 text-[10px] text-slate-450 dark:text-slate-550 font-semibold italic pl-1 leading-relaxed select-text">
-                              <strong>Explanation:</strong> {q.explanation}
+                            <div className="mt-3 text-[11px] text-slate-600 dark:text-slate-300 font-semibold pl-1 leading-relaxed select-text">
+                              <strong className="block mb-1 text-slate-500 dark:text-slate-400">Explanation:</strong>
+                              <RichQuizContent content={q.explanation} />
                             </div>
                           )}
                         </div>

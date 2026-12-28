@@ -1,6 +1,8 @@
 const express = require('express');
 const supabase = require('../utils/supabase');
 const { authenticateToken, authorizeRole } = require('../middleware/auth');
+const { getAcademicYear } = require('../utils/classHelper');
+const { isMissingColumnError } = require('../utils/quizSolutions');
 const { v4: uuidv4 } = require('uuid');
 const fs = require('fs');
 const path = require('path');
@@ -10,8 +12,10 @@ const router = express.Router();
 router.post('/', authenticateToken, authorizeRole(['student']), async (req, res) => {
   try {
     const { subscription_type = 'free', plan_name = 'Free Trial', subjects = [] } = req.body;
+    const studentClass = req.user.class || null;
+    const academicYear = req.user.academic_year || getAcademicYear();
 
-    // 1. Insert/Update active subscription in Supabase for tracking
+    // 1. Insert/Update active subscription in Supabase for tracking (scoped by class & academic year)
     let subscriptionResult;
     const start = new Date();
     const end = new Date(start);
@@ -24,49 +28,88 @@ router.post('/', authenticateToken, authorizeRole(['student']), async (req, res)
     }
 
     try {
-      const { data: existing, error: existError } = await supabase
+      let { data: existing, error: existError } = await supabase
         .from('subscriptions')
         .select('*')
         .eq('student_id', req.user.id)
         .eq('is_active', true)
+        .order('created_at', { ascending: false })
         .limit(1);
 
-      if (!existError && existing && existing.length > 0) {
-        // Update existing active subscription
-        const { data: updateData, error: updateError } = await supabase
+      const sameClassAndYear = existing && existing.length > 0 && (
+        (!existing[0].student_class || existing[0].student_class === studentClass) &&
+        (!existing[0].academic_year || existing[0].academic_year === academicYear)
+      );
+
+      if (!existError && existing && existing.length > 0 && sameClassAndYear) {
+        // Update existing active subscription for the same class/year
+        const updatePayload = {
+          subscription_type,
+          end_date: end,
+          created_at: new Date(),
+          plan_name,
+          subscribed_subjects: subjects,
+          student_class: studentClass,
+          academic_year: academicYear
+        };
+
+        let { data: updateData, error: updateError } = await supabase
           .from('subscriptions')
-          .update({
-            subscription_type,
-            end_date: end,
-            created_at: new Date(), // Treat as refreshed/updated start
-            plan_name,
-            subscribed_subjects: subjects
-          })
+          .update(updatePayload)
           .eq('id', existing[0].id)
           .select();
+
+        if (updateError && (isMissingColumnError(updateError, 'student_class') || isMissingColumnError(updateError, 'academic_year'))) {
+          const { student_class, academic_year, ...legacyUpdate } = updatePayload;
+          const retry = await supabase
+            .from('subscriptions')
+            .update(legacyUpdate)
+            .eq('id', existing[0].id)
+            .select();
+          updateData = retry.data;
+          updateError = retry.error;
+        }
 
         if (!updateError && updateData) {
           subscriptionResult = updateData[0];
         }
+      } else if (!existError && existing && existing.length > 0) {
+        // Deactivate old-class active subscription before inserting a new row so history is preserved
+        await supabase
+          .from('subscriptions')
+          .update({ is_active: false, end_date: start })
+          .eq('id', existing[0].id);
       }
 
       if (!subscriptionResult) {
-        // Create new active subscription
-        const { data: insertData, error: insertError } = await supabase
+        // Create new active subscription tagged with current class & academic year
+        const insertPayload = {
+          id: uuidv4(),
+          student_id: req.user.id,
+          subscription_type,
+          is_active: true,
+          start_date: start,
+          end_date: end,
+          plan_name,
+          subscribed_subjects: subjects,
+          student_class: studentClass,
+          academic_year: academicYear
+        };
+
+        let { data: insertData, error: insertError } = await supabase
           .from('subscriptions')
-          .insert([
-            {
-              id: uuidv4(),
-              student_id: req.user.id,
-              subscription_type,
-              is_active: true,
-              start_date: start,
-              end_date: end,
-              plan_name,
-              subscribed_subjects: subjects
-            }
-          ])
+          .insert([insertPayload])
           .select();
+
+        if (insertError && (isMissingColumnError(insertError, 'student_class') || isMissingColumnError(insertError, 'academic_year'))) {
+          const { student_class, academic_year, ...legacyInsert } = insertPayload;
+          const retry = await supabase
+            .from('subscriptions')
+            .insert([legacyInsert])
+            .select();
+          insertData = retry.data;
+          insertError = retry.error;
+        }
 
         if (!insertError && insertData) {
           subscriptionResult = insertData[0];
@@ -85,7 +128,9 @@ router.post('/', authenticateToken, authorizeRole(['student']), async (req, res)
       start_date: subscriptionResult?.start_date || start,
       end_date: subscriptionResult?.end_date || end,
       active_plan: plan_name,
-      subscribed_subjects: subjects
+      subscribed_subjects: subjects,
+      student_class: subscriptionResult?.student_class || studentClass,
+      academic_year: subscriptionResult?.academic_year || academicYear
     };
 
     res.status(201).json({ 
@@ -169,13 +214,12 @@ router.get('/my-subscription', authenticateToken, async (req, res) => {
   try {
     const defaultSubjects = ['Telugu', 'Hindi', 'English', 'Maths', 'Physics', 'Chemistry', 'Biology', 'Social'];
 
-    // Fetch latest subscription from Supabase
+    // Fetch all subscriptions for this student ordered newest first (latest = current, rest = history)
     let { data, error } = await supabase
       .from('subscriptions')
       .select('*')
       .eq('student_id', req.user.id)
-      .order('created_at', { ascending: false })
-      .limit(1);
+      .order('created_at', { ascending: false });
 
     if (error) {
       return res.status(400).json({ error: error.message });
@@ -186,22 +230,30 @@ router.get('/my-subscription', authenticateToken, async (req, res) => {
       const start = new Date();
       const end = new Date(start);
       end.setDate(start.getDate() + 14);
+      const trialPayload = {
+        id: uuidv4(),
+        student_id: req.user.id,
+        subscription_type: 'free',
+        plan_name: 'Free Trial',
+        start_date: start,
+        end_date: end,
+        is_active: true,
+        subscribed_subjects: [],
+        student_class: req.user.class || null,
+        academic_year: req.user.academic_year || getAcademicYear()
+      };
 
-      const { data: newSub, error: insertErr } = await supabase
+      let { data: newSub, error: insertErr } = await supabase
         .from('subscriptions')
-        .insert([
-          {
-            id: uuidv4(),
-            student_id: req.user.id,
-            subscription_type: 'free',
-            plan_name: 'Free Trial',
-            start_date: start,
-            end_date: end,
-            is_active: true,
-            subscribed_subjects: []
-          }
-        ])
+        .insert([trialPayload])
         .select();
+
+      if (insertErr && (isMissingColumnError(insertErr, 'student_class') || isMissingColumnError(insertErr, 'academic_year'))) {
+        const { student_class, academic_year, ...legacyTrial } = trialPayload;
+        const retry = await supabase.from('subscriptions').insert([legacyTrial]).select();
+        newSub = retry.data;
+        insertErr = retry.error;
+      }
 
       if (!insertErr && newSub && newSub.length > 0) {
         data = newSub;
@@ -227,6 +279,21 @@ router.get('/my-subscription', authenticateToken, async (req, res) => {
         .catch(err => console.warn('Could not update expired subscription in DB:', err.message));
     }
 
+    const previousSubscriptions = data
+      .slice(1)
+      .filter((s) => s.plan_name !== 'Class Promotion Reset')
+      .map((s) => ({
+        id: s.id,
+        plan_name: s.plan_name || (s.subscription_type === 'premium' ? 'Premium Plan' : 'Free Trial'),
+        subscription_type: s.subscription_type,
+        subscribed_subjects: s.subscribed_subjects || [],
+        student_class: s.student_class || null,
+        academic_year: s.academic_year || null,
+        start_date: s.start_date,
+        end_date: s.end_date,
+        is_active: Boolean(s.is_active)
+      }));
+
     const result = {
       id: subscription.id,
       student_id: subscription.student_id,
@@ -235,7 +302,11 @@ router.get('/my-subscription', authenticateToken, async (req, res) => {
       start_date: subscription.start_date,
       end_date: subscription.end_date,
       active_plan: isExpired ? 'Expired' : (subscription.plan_name || 'Free Trial'),
-      subscribed_subjects: (isFree || isExpired) ? [] : (subscription.subscribed_subjects || [])
+      reset_reason: subscription.plan_name === 'Class Promotion Reset' ? 'class_promotion' : null,
+      student_class: subscription.student_class || req.user.class || null,
+      academic_year: subscription.academic_year || req.user.academic_year || null,
+      subscribed_subjects: (isFree || isExpired) ? [] : (subscription.subscribed_subjects || []),
+      subscription_history: previousSubscriptions
     };
 
     res.json(result);

@@ -102,6 +102,9 @@ export const quizAPI = {
   getAttempt: (quizId, attemptId) => API.get(`/quizzes/${quizId}/attempt/${attemptId}`),
   getMyAttempts: (quizId) => API.get(`/quizzes/${quizId}/my-attempts`),
   getAllAttempts: (quizId) => API.get(`/quizzes/${quizId}/all-attempts`),
+  getQuizPermissions: (quizId) => API.get(`/quizzes/${quizId}/permissions`),
+  toggleSolutionsRelease: (quizId, released) => API.put(`/quizzes/${quizId}/solutions-release`, { released }),
+  toggleStudentSolutions: (quizId, studentId, enabled) => API.put(`/quizzes/${quizId}/students/${studentId}/solutions`, { enabled }),
   deleteAttempt: (attemptId) => API.delete(`/quizzes/attempt/${attemptId}`)
 };
 
@@ -149,7 +152,9 @@ export const aiAPI = {
 // User/Student APIs
 export const userAPI = {
   deleteUser: (id) => API.delete(`/users/${id}`),
-  updateUserSubscription: (id, data) => API.put(`/users/${id}/subscription`, data)
+  updateUserSubscription: (id, data) => API.put(`/users/${id}/subscription`, data),
+  updateUserClass: (id, data) => API.put(`/users/${id}/class`, data),
+  bulkPromoteStudents: (data) => API.post('/users/promote', data)
 };
 
 // Notification APIs

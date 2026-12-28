@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
+import { subscriptionAPI } from '../services/api';
 import StudentLayout from '../layouts/StudentLayout';
 import PageHeader from '../components/layout/PageHeader';
 import GoBackButton from '../components/layout/GoBackButton';
@@ -37,8 +38,8 @@ const Settings = () => {
   const [quizReminders, setQuizReminders] = useState(true);
   const [leaderboardUpdates, setLeaderboardUpdates] = useState(false);
 
-  // Subscription Details cache load
-  const [subscribedSubjects] = useState(() => {
+  // Subscription Details state (initialized from localStorage cache, then refreshed from backend)
+  const [subscribedSubjects, setSubscribedSubjects] = useState(() => {
     try {
       const subs = localStorage.getItem('subscribedSubjects');
       return subs ? JSON.parse(subs) : [];
@@ -46,7 +47,33 @@ const Settings = () => {
       return [];
     }
   });
-  const [activePlan] = useState(() => localStorage.getItem('activePlan') || 'Free Trial');
+  const [activePlan, setActivePlan] = useState(() => localStorage.getItem('activePlan') || 'Free Trial');
+  const [subscriptionMeta, setSubscriptionMeta] = useState({
+    student_class: user?.class || null,
+    academic_year: user?.academic_year || null,
+    reset_reason: null
+  });
+  const [subscriptionHistory, setSubscriptionHistory] = useState([]);
+
+  useEffect(() => {
+    if (user?.role !== 'student') return;
+    subscriptionAPI.getMySubscription()
+      .then((res) => {
+        if (res.data) {
+          setActivePlan(res.data.active_plan || 'Free Trial');
+          setSubscribedSubjects(res.data.subscribed_subjects || []);
+          setSubscriptionMeta({
+            student_class: res.data.student_class || user?.class || null,
+            academic_year: res.data.academic_year || user?.academic_year || null,
+            reset_reason: res.data.reset_reason || null
+          });
+          setSubscriptionHistory(res.data.subscription_history || []);
+          localStorage.setItem('activePlan', res.data.active_plan || 'Free Trial');
+          localStorage.setItem('subscribedSubjects', JSON.stringify(res.data.subscribed_subjects || []));
+        }
+      })
+      .catch(() => {});
+  }, [user?.role, user?.class, user?.academic_year]);
 
   const getThemeBtnColor = () => {
     switch (accentColor) {
@@ -224,10 +251,13 @@ const Settings = () => {
                       <label className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest block">Class / Grade</label>
                       <input 
                         type="text" 
-                        value={user?.class || 'N/A'}
+                        value={user?.class ? `${user.class}${user?.academic_year ? ` (${user.academic_year})` : ''}` : 'N/A'}
                         disabled
                         className="w-full p-3 text-xs rounded-xl border border-slate-200 dark:border-slate-850 bg-slate-100/50 dark:bg-slate-950 text-slate-400 dark:text-slate-500 font-bold focus:outline-none cursor-not-allowed"
                       />
+                      <p className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                        Promoted each academic year by your administrator.
+                      </p>
                     </div>
                   </div>
                   <button 
@@ -411,15 +441,34 @@ const Settings = () => {
                 </div>
 
                 <div className="bg-slate-50 dark:bg-slate-950 p-6 rounded-3xl border border-slate-150 dark:border-slate-850 space-y-6">
-                  <div className="flex items-center justify-between">
+                  {subscriptionMeta.reset_reason === 'class_promotion' && activePlan === 'Expired' && (
+                    <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-300 text-xs font-bold leading-relaxed">
+                      You have been promoted to <strong>{subscriptionMeta.student_class || user?.class}</strong>
+                      {subscriptionMeta.academic_year ? ` (${subscriptionMeta.academic_year})` : ''}. Your previous class subscription was archived — please subscribe for your new class to unlock premium subjects.
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-4 flex-wrap">
                     <div>
                       <span className="block text-[10px] font-black text-indigo-500 uppercase tracking-widest">Active Plan</span>
                       <span className="block text-lg font-black text-slate-800 dark:text-white mt-1">
                         {activePlan}
                       </span>
+                      {(subscriptionMeta.student_class || user?.class) && (
+                        <span className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-0.5">
+                          {subscriptionMeta.student_class || user?.class}
+                          {subscriptionMeta.academic_year || user?.academic_year
+                            ? ` • ${subscriptionMeta.academic_year || user?.academic_year}`
+                            : ''}
+                        </span>
+                      )}
                     </div>
-                    <span className="px-3.5 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-xs font-black uppercase tracking-wider">
-                      {activePlan !== 'Free Trial' ? 'Premium' : 'Trial'}
+                    <span className={`px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider border ${
+                      activePlan === 'Expired'
+                        ? 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400'
+                        : 'bg-indigo-500/10 border-indigo-500/20 text-indigo-600 dark:text-indigo-400'
+                    }`}>
+                      {activePlan === 'Expired' ? 'Expired' : activePlan !== 'Free Trial' ? 'Premium' : 'Trial'}
                     </span>
                   </div>
 
@@ -448,7 +497,7 @@ const Settings = () => {
                       </div>
                     ) : (
                       <div className="p-6 text-center bg-white dark:bg-slate-900 border border-slate-250/60 dark:border-slate-800 rounded-3xl space-y-2">
-                        <p className="text-xs font-semibold text-slate-400 dark:text-slate-500">You do not have any active subject subscriptions.</p>
+                        <p className="text-xs font-semibold text-slate-400 dark:text-slate-500">You do not have any active subject subscriptions for your current class.</p>
                         <button 
                           onClick={() => navigate('/student/subscription')}
                           className="text-xs font-black text-indigo-500 hover:text-indigo-650 transition-smooth"
@@ -458,6 +507,41 @@ const Settings = () => {
                       </div>
                     )}
                   </div>
+
+                  {subscriptionHistory.length > 0 && (
+                    <>
+                      <div className="h-px bg-slate-200/60 dark:bg-slate-800" />
+                      <div className="space-y-3">
+                        <span className="block text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                          Previous Class Subscriptions
+                        </span>
+                        <div className="space-y-2">
+                          {subscriptionHistory.map((item) => (
+                            <div
+                              key={item.id}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 text-xs"
+                            >
+                              <div>
+                                <span className="font-black text-slate-700 dark:text-slate-200">
+                                  {item.plan_name}
+                                </span>
+                                <span className="block text-[10px] font-bold text-slate-400 dark:text-slate-500 mt-0.5">
+                                  {item.student_class || 'Previous Class'}
+                                  {item.academic_year ? ` • ${item.academic_year}` : ''}
+                                  {item.subscribed_subjects?.length
+                                    ? ` • ${item.subscribed_subjects.join(', ')}`
+                                    : ''}
+                                </span>
+                              </div>
+                              <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider shrink-0">
+                                Archived
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </motion.div>
             )}

@@ -198,6 +198,22 @@ router.post('/explain-answer', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Attempt not found' });
     }
 
+    // Security guard: ensure students can only view explanations for their own attempt
+    // and only when solutions are unlocked for them
+    if (req.user && req.user.role === 'student') {
+      if (attempt.student_id !== req.user.id) {
+        return res.status(403).json({ error: 'Access denied.' });
+      }
+      const { getQuizSolutionStatus } = require('../utils/quizSolutions');
+      const solStatus = await getQuizSolutionStatus(supabase, attempt.quiz_id, req.user.id, { hasSubmitted: true });
+      if (!solStatus.canViewSolutions) {
+        return res.status(403).json({
+          error: `Solutions are locked until all assigned students submit (${solStatus.submittedCount}/${solStatus.totalAssigned} submitted) or your instructor enables solutions for you.`,
+          code: 'SOLUTIONS_LOCKED'
+        });
+      }
+    }
+
     // Fetch questions + choices
     const { data: questions, error: questionsError } = await supabase
       .from('quiz_questions')

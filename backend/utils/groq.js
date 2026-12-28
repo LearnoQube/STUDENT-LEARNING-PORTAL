@@ -199,6 +199,7 @@ You MUST return the output as a valid JSON object matching this exact structure:
       "question_type": "multiple_choice",
       "marks": 1,
       "correct_answer": "Option A text",
+      "explanation": "Brief, clear step-by-step explanation of why Option A is correct.",
       "options": [
         {"text": "Option A text", "is_correct": true},
         {"text": "Option B text", "is_correct": false},
@@ -211,6 +212,7 @@ You MUST return the output as a valid JSON object matching this exact structure:
       "question_type": "true_false",
       "marks": 1,
       "correct_answer": "False",
+      "explanation": "Photosynthesis requires sunlight, so light-dependent reactions occur during the day.",
       "options": [
         {"text": "True", "is_correct": false},
         {"text": "False", "is_correct": true}
@@ -220,7 +222,8 @@ You MUST return the output as a valid JSON object matching this exact structure:
       "question_text": "Water boils at _______ degrees Celsius.",
       "question_type": "short_answer",
       "marks": 1,
-      "correct_answer": "100"
+      "correct_answer": "100",
+      "explanation": "At standard atmospheric pressure (1 atm), water boils at 100°C."
     }
   ]
 }

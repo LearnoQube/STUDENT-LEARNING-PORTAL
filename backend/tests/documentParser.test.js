@@ -340,4 +340,22 @@ Correct Answer: 1
     expect(questions[0].options[0].is_correct).toBe(true);
     expect(questions[0].correct_answer).toBe('A');
   });
+
+  test('does not misread leading word "A" in Solution line after Answer line as option A', () => {
+    const text = `
+1. What does a plant do during photosynthesis?
+A) Stores nitrogen
+B) Converts light energy to chemical energy
+C) Releases nitrogen
+D) Breaks down DNA
+Answer: B
+Solution: A plant converts sunlight into chemical energy stored in glucose.
+`;
+    const questions = parseQuestionsFromText(text);
+    expect(questions).toHaveLength(1);
+    expect(questions[0].correct_answer).toBe('B');
+    expect(questions[0].options[0].is_correct).toBe(false);
+    expect(questions[0].options[1].is_correct).toBe(true);
+    expect(questions[0].explanation).toBe('A plant converts sunlight into chemical energy stored in glucose.');
+  });
 });

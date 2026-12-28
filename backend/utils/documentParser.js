@@ -864,12 +864,28 @@ function parseQuestionsFromText(text) {
     // 1. Check if the line is an Answer / Solution line:
     //    Answer: A, Correct Answer: B, Ans. (c), Sol. (c), Solution: C
     const answerMatch = line.match(
-      /^(?:correct\s+answer|correct\s+option|answer|correct|ans|solution|sol)\.?\s*[:\-–]?\s*(.*)$/i
+      /^(correct\s+answer|correct\s+option|answer|correct|ans|solution|sol)\.?\s*[:\-–]?\s*(.*)$/i
     );
     if (answerMatch) {
       if (currentQuestion) {
-        const rest = (answerMatch[1] || '').trim();
+        const keyword = (answerMatch[1] || '').toLowerCase();
+        const isSolutionKeyword = keyword === 'solution' || keyword === 'sol';
+        const rest = (answerMatch[2] || '').trim();
         const cleanedRest = rest.replace(/^option\s+/i, '');
+
+        // If this is a "Solution:" / "Sol.:" line and an explicit answer was already set,
+        // treat the entire line purely as explanation text so words like "A plant..." aren't
+        // misread as option A.
+        if (isSolutionKeyword && currentQuestion.correct_answer) {
+          if (rest) {
+            currentQuestion.explanation = currentQuestion.explanation
+              ? `${currentQuestion.explanation}\n${rest}`
+              : rest;
+          }
+          inSolutionSection = true;
+          continue;
+        }
+
         // Extract leading answer token(s) like "(c)", "A)", "A, C", "(a) & (b)", or numeric "(2)"
         const leadingTokenMatch = cleanedRest.match(
           /^(\(?[a-eA-E1-5][\)\.]?(?:\s*(?:,|&|\/|\band\b)\s*\(?[a-eA-E1-5][\)\.]?)*)(?=\s|$)(.*)$/i

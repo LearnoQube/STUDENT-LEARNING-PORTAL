@@ -6,6 +6,8 @@ const { v4: uuidv4 } = require('uuid');
 const supabase = require('../utils/supabase');
 const { sendOtpEmail, sendPasswordResetOtpEmail, sendWelcomeEmail } = require('../utils/email');
 const { createRegistrationNotification } = require('../utils/notificationHelper');
+const { getAcademicYear } = require('../utils/classHelper');
+const { isMissingColumnError } = require('../utils/quizSolutions');
 const {
   normalizeEmail,
   isValidEmailFormat,
@@ -148,8 +150,9 @@ router.post('/register', registerLimiter, async (req, res) => {
 
     const sessionId = uuidv4();
     const hashedPassword = await bcrypt.hash(password, 10);
+    const currentAcademicYear = getAcademicYear();
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('users')
       .insert([
         {
@@ -158,10 +161,29 @@ router.post('/register', registerLimiter, async (req, res) => {
           full_name: String(full_name).trim(),
           role,
           class: userClass,
+          academic_year: currentAcademicYear,
           current_session_id: sessionId
         }
       ])
       .select();
+
+    if (error && isMissingColumnError(error, 'academic_year')) {
+      const retry = await supabase
+        .from('users')
+        .insert([
+          {
+            email: normalizedEmail,
+            password_hash: hashedPassword,
+            full_name: String(full_name).trim(),
+            role,
+            class: userClass,
+            current_session_id: sessionId
+          }
+        ])
+        .select();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       return res.status(400).json({ error: error.message });
@@ -172,7 +194,14 @@ router.post('/register', registerLimiter, async (req, res) => {
 
     // Create JWT token
     const token = jwt.sign(
-      { id: data[0].id, email: data[0].email, role: data[0].role, class: data[0].class, current_session_id: sessionId },
+      {
+        id: data[0].id,
+        email: data[0].email,
+        role: data[0].role,
+        class: data[0].class,
+        academic_year: data[0].academic_year || currentAcademicYear,
+        current_session_id: sessionId
+      },
       process.env.JWT_SECRET,
       { expiresIn: '7d' }
     );
@@ -183,20 +212,27 @@ router.post('/register', registerLimiter, async (req, res) => {
       const end = new Date(start);
       end.setDate(start.getDate() + 14);
 
-      await supabase
+      const subPayload = {
+        id: uuidv4(),
+        student_id: data[0].id,
+        subscription_type: 'free',
+        plan_name: 'Free Trial',
+        start_date: start,
+        end_date: end,
+        is_active: true,
+        subscribed_subjects: [],
+        student_class: data[0].class,
+        academic_year: data[0].academic_year || currentAcademicYear
+      };
+
+      const { error: subErr } = await supabase
         .from('subscriptions')
-        .insert([
-          {
-            id: uuidv4(),
-            student_id: data[0].id,
-            subscription_type: 'free',
-            plan_name: 'Free Trial',
-            start_date: start,
-            end_date: end,
-            is_active: true,
-            subscribed_subjects: []
-          }
-        ]);
+        .insert([subPayload]);
+
+      if (subErr && (isMissingColumnError(subErr, 'student_class') || isMissingColumnError(subErr, 'academic_year'))) {
+        const { student_class, academic_year, ...legacySub } = subPayload;
+        await supabase.from('subscriptions').insert([legacySub]);
+      }
     } catch (subErr) {
       console.error('Error creating default free trial subscription:', subErr);
     }
@@ -293,14 +329,30 @@ router.post('/login', async (req, res) => {
     }
 
     const token = jwt.sign(
-      { id: data.id, email: data.email, role: data.role, class: data.class, loginType, current_session_id: sessionId },
+      {
+        id: data.id,
+        email: data.email,
+        role: data.role,
+        class: data.class,
+        academic_year: data.academic_year || null,
+        loginType,
+        current_session_id: sessionId
+      },
       process.env.JWT_SECRET,
       { expiresIn: '7d' }
     );
 
     res.json({
       message: 'Login successful',
-      user: { id: data.id, email: data.email, full_name: data.full_name, role: data.role, loginType },
+      user: {
+        id: data.id,
+        email: data.email,
+        full_name: data.full_name,
+        role: data.role,
+        class: data.class,
+        academic_year: data.academic_year || null,
+        loginType
+      },
       token
     });
   } catch (err) {
@@ -521,10 +573,19 @@ router.get('/users', async (req, res) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     if (decoded.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('users')
-      .select('id, full_name, email, role, class')
+      .select('id, full_name, email, role, class, academic_year, class_updated_at')
       .order('created_at', { ascending: false });
+
+    if (error && (isMissingColumnError(error, 'academic_year') || isMissingColumnError(error, 'class_updated_at'))) {
+      const retry = await supabase
+        .from('users')
+        .select('id, full_name, email, role, class')
+        .order('created_at', { ascending: false });
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) throw error;
     res.json(data);

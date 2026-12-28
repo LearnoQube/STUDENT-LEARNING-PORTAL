@@ -45,8 +45,11 @@ export function splitRichTextAndImage(raw) {
     return { text: '', image: '' };
   }
   const match = raw.match(/!\[[^\]]*\]\(([^)]+)\)/);
-  const image = match ? match[1].trim() : '';
-  const text = raw.replace(/!\[[^\]]*\]\([^)]+\)/g, '').replace(/\n{2,}/g, '\n').trim();
+  if (!match) {
+    return { text: raw.trim(), image: '' };
+  }
+  const image = match[1].trim();
+  const text = raw.replace(match[0], '').replace(/\n{2,}/g, '\n').trim();
   return { text, image };
 }
 

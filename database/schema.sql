@@ -6,6 +6,8 @@ CREATE TABLE users (
   full_name VARCHAR(255),
   role VARCHAR(50) NOT NULL CHECK (role IN ('admin', 'student')),
   class VARCHAR(50),
+  academic_year VARCHAR(20),
+  class_updated_at TIMESTAMP,
   avatar_url TEXT,
   current_session_id VARCHAR(255),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -22,7 +24,9 @@ CREATE TABLE subscriptions (
   is_active BOOLEAN DEFAULT TRUE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   plan_name VARCHAR(100) DEFAULT 'Free Trial',
-  subscribed_subjects TEXT[] DEFAULT '{}'
+  subscribed_subjects TEXT[] DEFAULT '{}',
+  student_class VARCHAR(50),
+  academic_year VARCHAR(20)
 );
 
 -- Videos Table
@@ -117,6 +121,8 @@ CREATE TABLE quiz_attempts (
   percentage DECIMAL(5, 2),
   is_passed BOOLEAN,
   status VARCHAR(50) DEFAULT 'in_progress' CHECK (status IN ('in_progress', 'submitted', 'graded')),
+  student_class VARCHAR(50),
+  academic_year VARCHAR(20),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -155,7 +161,9 @@ CREATE TABLE quiz_permissions (
 
 -- Create indexes for better performance
 CREATE INDEX idx_users_email ON users(email);
+CREATE INDEX idx_users_class ON users(class);
 CREATE INDEX idx_subscriptions_student ON subscriptions(student_id);
+CREATE INDEX idx_subscriptions_student_class_year ON subscriptions(student_id, student_class, academic_year);
 CREATE INDEX idx_videos_course ON videos(course_id);
 CREATE INDEX idx_materials_course ON study_materials(course_id);
 CREATE INDEX idx_quizzes_course ON quizzes(course_id);
@@ -163,6 +171,7 @@ CREATE INDEX idx_quiz_questions_quiz ON quiz_questions(quiz_id);
 CREATE INDEX idx_quiz_options_question ON quiz_options(question_id);
 CREATE INDEX idx_responses_attempt ON student_responses(quiz_attempt_id);
 CREATE INDEX idx_attempts_student ON quiz_attempts(student_id);
+CREATE INDEX idx_attempts_student_class_year ON quiz_attempts(student_id, student_class, academic_year);
 CREATE INDEX idx_attempts_quiz ON quiz_attempts(quiz_id);
 CREATE INDEX idx_leaderboard_student ON leaderboard(student_id);
 CREATE INDEX idx_leaderboard_rank ON leaderboard(rank);

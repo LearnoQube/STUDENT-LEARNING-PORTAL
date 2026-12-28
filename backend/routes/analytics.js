@@ -1,6 +1,8 @@
 const express = require('express');
 const supabase = require('../utils/supabase');
 const { authenticateToken, authorizeRole } = require('../middleware/auth');
+const { getAcademicYear } = require('../utils/classHelper');
+const { isMissingColumnError } = require('../utils/quizSolutions');
 
 const router = express.Router();
 
@@ -193,7 +195,41 @@ router.get('/student-dashboard', authenticateToken, authorizeRole(['student']), 
       }
     }
 
+    // Build historical summary grouped by class & academic year (preserves Class 9 vs Class 10 scores separately)
+    const historyBuckets = {};
+    attempts.forEach(attempt => {
+      const attemptClass = attempt.student_class || attempt.quizzes?.class || req.user?.class || 'Unassigned';
+      const attemptYear = attempt.academic_year || (attempt.submitted_at ? getAcademicYear(attempt.submitted_at) : (req.user?.academic_year || getAcademicYear()));
+      const key = `${attemptClass}__${attemptYear}`;
+      if (!historyBuckets[key]) {
+        historyBuckets[key] = {
+          studentClass: attemptClass,
+          academicYear: attemptYear,
+          totalTests: 0,
+          passedTests: 0,
+          percentageSum: 0
+        };
+      }
+      historyBuckets[key].totalTests += 1;
+      if (attempt.is_passed) historyBuckets[key].passedTests += 1;
+      historyBuckets[key].percentageSum += parseFloat(attempt.percentage || 0);
+    });
+
+    const classHistory = Object.values(historyBuckets)
+      .map(bucket => ({
+        studentClass: bucket.studentClass,
+        academicYear: bucket.academicYear,
+        totalTests: bucket.totalTests,
+        passedTests: bucket.passedTests,
+        averagePercentage: bucket.totalTests > 0
+          ? parseFloat((bucket.percentageSum / bucket.totalTests).toFixed(1))
+          : 0
+      }))
+      .sort((a, b) => b.academicYear.localeCompare(a.academicYear));
+
     res.json({
+      currentClass: req.user?.class || null,
+      currentAcademicYear: req.user?.academic_year || getAcademicYear(),
       summary: {
         totalTests,
         testsPassed,
@@ -204,7 +240,8 @@ router.get('/student-dashboard', authenticateToken, authorizeRole(['student']), 
       },
       subjectAnalytics,
       monthlyPerformance,
-      topQuizzes: uniqueTopQuizzes
+      topQuizzes: uniqueTopQuizzes,
+      classHistory
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -215,10 +252,19 @@ router.get('/student-dashboard', authenticateToken, authorizeRole(['student']), 
 router.get('/admin-dashboard', authenticateToken, authorizeRole(['admin']), async (req, res) => {
   try {
     // 1. Total Student Enrollment count
-    const { data: students, error: studentsError } = await supabase
+    let { data: students, error: studentsError } = await supabase
       .from('users')
-      .select('id, full_name, email, role, created_at')
+      .select('id, full_name, email, role, class, academic_year, created_at')
       .eq('role', 'student');
+
+    if (studentsError && isMissingColumnError(studentsError, 'academic_year')) {
+      const retry = await supabase
+        .from('users')
+        .select('id, full_name, email, role, class, created_at')
+        .eq('role', 'student');
+      students = retry.data;
+      studentsError = retry.error;
+    }
 
     if (studentsError) {
       return res.status(400).json({ error: studentsError.message });
@@ -329,6 +375,8 @@ router.get('/admin-dashboard', authenticateToken, authorizeRole(['admin']), asyn
         id: student.id,
         name: student.full_name || 'Anonymous Student',
         email: student.email,
+        class: student.class || null,
+        academicYear: student.academic_year || null,
         subjects: subjects,
         plan: plan,
         expiryDate: expiryDate,

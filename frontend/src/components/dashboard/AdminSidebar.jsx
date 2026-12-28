@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   User,
+  GraduationCap,
   Languages,
   BookOpen,
   Compass,
@@ -50,6 +51,8 @@ const AdminSidebar = ({
     setIsMobileOpen(false);
     if (item.key === 'user') {
       navigate('/admin/settings');
+    } else if (item.key === 'promotions') {
+      navigate('/admin/users');
     } else {
       alert(`Portal settings: ${item.name} panel loaded.`);
     }
@@ -69,13 +72,16 @@ const AdminSidebar = ({
 
   // Settings Links (Logout removed to be sticky bottom)
   const settingsItems = [
+    { name: 'Users & Promotions', icon: GraduationCap, key: 'promotions' },
     { name: 'User Settings', icon: User, key: 'user' }
   ];
 
   // Determine active route states
   const isDashboardActive = location.pathname === '/admin/dashboard';
   const isSubjectActive = (subName) => location.pathname === `/admin/subject/${subName.toLowerCase()}`;
-  const isSettingsActive = (key) => key === 'user' && location.pathname === '/admin/settings';
+  const isSettingsActive = (key) =>
+    (key === 'user' && location.pathname === '/admin/settings') ||
+    (key === 'promotions' && location.pathname === '/admin/users');
 
   // Reactive Theme Accent state
   const [themeAccent, setThemeAccent] = React.useState(() => localStorage.getItem('admin_theme_accent') || 'purple');
@@ -155,7 +161,7 @@ const AdminSidebar = ({
         className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col bg-[#F8FAFF] text-[#1E293B] border-r border-[#E5E7EB] shadow-md transition-all duration-300 backdrop-blur-md
           ${isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
           ${isCollapsed ? 'items-center' : 'items-stretch'}
-          w-[280px] md:block`}
+          w-[280px] md:flex`}
       >
         {/* Top Header Logo */}
         <div className="flex items-center justify-between h-20 px-6 border-b border-[#E5E7EB] shrink-0 w-full relative">
@@ -214,7 +220,7 @@ const AdminSidebar = ({
         </div>
 
         {/* Scrollable Navigation Area */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 space-y-6 w-full sidebar-scroll-container">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-4 space-y-6 w-full sidebar-scroll-container">
           
           {/* Main Dashboard Link */}
           <div className="space-y-1">

@@ -205,6 +205,51 @@ const StudentDashboard = () => {
             loading={loading}
           />
 
+          {/* Academic Year & Class Performance History */}
+          {Array.isArray(dashboardData?.classHistory) && dashboardData.classHistory.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <span className="text-[10px] font-black text-indigo-500 dark:text-indigo-400 uppercase tracking-widest">
+                    Academic Journey
+                  </span>
+                  <h3 className="font-black text-slate-800 dark:text-white text-base tracking-tight font-sans">
+                    Performance by Class &amp; Academic Year
+                  </h3>
+                </div>
+                {dashboardData?.currentClass && (
+                  <span className="px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200/70 dark:border-indigo-900/50 text-indigo-600 dark:text-indigo-400 text-[11px] font-black">
+                    Current: {dashboardData.currentClass}
+                    {dashboardData.currentAcademicYear ? ` (${dashboardData.currentAcademicYear})` : ''}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {dashboardData.classHistory.map((item) => (
+                  <div
+                    key={`${item.studentClass}-${item.academicYear}`}
+                    className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-black text-slate-800 dark:text-white">
+                        {item.studentClass}
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
+                        {item.academicYear}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                      <span>{item.totalTests} tests ({item.passedTests} passed)</span>
+                      <span className="font-black text-indigo-600 dark:text-indigo-400">
+                        {item.averagePercentage}% avg
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Active Courses grid (Illustrations + progress bars) */}
           <CoursesGrid 
             courses={coursesData}
