@@ -15,7 +15,10 @@ import {
   XCircle,
   AlertTriangle,
   Lock,
-  Loader2
+  Loader2,
+  BookOpen,
+  RefreshCw,
+  Unlock
 } from 'lucide-react';
 
 // Helper function to format seconds to readable format
@@ -55,6 +58,8 @@ const QuizPage = () => {
   const [submitted, setSubmitted] = useState(false);
   const [result, setResult] = useState(null);
   const [responses, setResponses] = useState([]);
+  const [solutionsStatus, setSolutionsStatus] = useState(null);
+  const [checkingSolutions, setCheckingSolutions] = useState(false);
   const [timeLeft, setTimeLeft] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
@@ -103,6 +108,23 @@ const QuizPage = () => {
       setAttemptId(response.data.attempt?.id || response.data.id || null);
       setResult(response.data.result);
       setResponses(response.data.responses || []);
+      const nextSolStatus = response.data.solutionsStatus || null;
+      setSolutionsStatus(nextSolStatus);
+
+      // If solutions are already unlocked on submit (e.g. last student or released by admin),
+      // re-fetch quiz details so correct answers and explanations are populated immediately.
+      if (nextSolStatus?.canViewSolutions) {
+        try {
+          const refreshedQuiz = await quizAPI.getQuiz(id);
+          setQuiz(refreshedQuiz.data);
+          if (refreshedQuiz.data.solutionsStatus) {
+            setSolutionsStatus(refreshedQuiz.data.solutionsStatus);
+          }
+        } catch (refreshErr) {
+          console.error('Failed to refresh quiz solutions after submit:', refreshErr);
+        }
+      }
+
       setSubmitted(true);
     } catch (error) {
       const status = error?.response?.status;
@@ -131,7 +153,7 @@ const QuizPage = () => {
           
           if (attemptResponse.data && attemptResponse.data.length > 0) {
             console.log('🔍 First attempt object:', attemptResponse.data[0]);
-            const { attempt, result, responses } = attemptResponse.data[0];
+            const { attempt, result, responses, solutionsStatus: attemptSolStatus } = attemptResponse.data[0];
             console.log('🔍 Destructured attempt:', attempt);
             console.log('🔍 Destructured result:', result);
             console.log('🔍 Setting result:', result);
@@ -142,6 +164,7 @@ const QuizPage = () => {
 
             const response = await quizAPI.getQuiz(id);
             setQuiz(response.data);
+            setSolutionsStatus(response.data.solutionsStatus || attemptSolStatus || null);
             setSubmitted(true);
             setLoading(false);
             return;
@@ -160,6 +183,7 @@ const QuizPage = () => {
           return;
         }
         setQuiz(response.data);
+        setSolutionsStatus(response.data.solutionsStatus || null);
         if (response.data.time_limit_minutes) {
           setTimeLeft(response.data.time_limit_minutes * 60);
         }
@@ -204,6 +228,30 @@ const QuizPage = () => {
       ...answers,
       [questionId]: value
     });
+  };
+
+  const handleCheckSolutions = async () => {
+    try {
+      setCheckingSolutions(true);
+      const [attemptRes, quizRes] = await Promise.all([
+        quizAPI.getMyAttempts(id),
+        quizAPI.getQuiz(id)
+      ]);
+      if (attemptRes.data && attemptRes.data.length > 0) {
+        setResponses(attemptRes.data[0].responses || []);
+        setResult(attemptRes.data[0].result);
+      }
+      setQuiz(quizRes.data);
+      setSolutionsStatus(
+        quizRes.data?.solutionsStatus ||
+        attemptRes.data?.[0]?.solutionsStatus ||
+        null
+      );
+    } catch (err) {
+      console.error('Failed to check solutions status:', err);
+    } finally {
+      setCheckingSolutions(false);
+    }
   };
 
   const getOptionLetter = (idx) => String.fromCharCode(65 + idx);
@@ -397,102 +445,217 @@ const QuizPage = () => {
 
           {/* Right Column: Detailed Review Questions list (8 cols) */}
           <div className="lg:col-span-8 space-y-6">
-            <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas space-y-6">
-              <div>
-                <h3 className="font-black text-slate-800 dark:text-white text-lg tracking-tight font-sans">Review Attempt Responses</h3>
-                <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 mt-0.5">Read solutions and detailed reference notes</p>
-              </div>
+            {(() => {
+              const canViewSolutions = Boolean(solutionsStatus?.canViewSolutions);
+              const submittedCount = solutionsStatus?.submittedCount ?? 0;
+              const totalAssigned = solutionsStatus?.totalAssigned ?? 0;
+              const unlockReason = solutionsStatus?.reason;
 
-              <div className="space-y-6">
-                {quiz.questions.map((question, qIdx) => {
-                  const response = responses.find(r => r.question_id === question.id);
-                  const isCorrect = response?.is_correct;
+              const unlockMessage =
+                unlockReason === 'admin_released_all'
+                  ? 'Solutions released by your instructor for everyone.'
+                  : unlockReason === 'admin_enabled_student'
+                    ? 'Solutions have been enabled for you by your instructor.'
+                    : 'All assigned students have submitted. Solutions are now unlocked.';
 
-                  return (
-                    <div
-                      key={question.id}
-                      className={`p-5 rounded-2xl border transition-smooth ${isCorrect
-                          ? 'border-emerald-250/80 dark:border-emerald-900 bg-emerald-50/10 dark:bg-emerald-950/10'
-                          : 'border-rose-250/80 dark:border-rose-900 bg-rose-50/10 dark:bg-rose-950/10'
-                        }`}
-                    >
-                      {/* Response header */}
-                      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4 text-xs font-bold font-sans">
-                        <div className="flex items-center gap-2">
-                          {isCorrect ? (
-                            <CheckCircle className="w-5 h-5 text-emerald-500 shrink-0" />
-                          ) : (
-                            <XCircle className="w-5 h-5 text-rose-500 shrink-0" />
-                          )}
-                          <span className={isCorrect ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-455'}>
-                            Question {qIdx + 1} ({isCorrect ? 'Correct' : 'Incorrect'})
-                          </span>
-                        </div>
-
-                        <span className={`px-2.5 py-0.5 rounded-lg border text-[10px] ${isCorrect
-                            ? 'bg-emerald-100 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-400'
-                            : 'bg-rose-100 dark:bg-rose-950/50 border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400'
-                          }`}>
-                          {response?.marks_obtained || 0}/{question.marks || 1} Marks
-                        </span>
-                      </div>
-
-                      {/* Question text */}
-                      <div className="text-sm font-extrabold text-slate-800 dark:text-white leading-relaxed font-sans mb-4">
-                        <RichQuizContent content={question.question_text} />
-                      </div>
-
-                      {/* Options listing */}
-                      {question.question_type === 'multiple_choice' ? (
-                        <div className="space-y-2">
-                          {question.quiz_options && question.quiz_options.map((option, oIdx) => {
-                            let selected = response?.selected_option_id === option.id;
-                            if (!selected && response?.text_response && response.text_response.startsWith('[')) {
-                              try {
-                                const parsed = JSON.parse(response.text_response);
-                                if (Array.isArray(parsed) && parsed.includes(option.id)) selected = true;
-                              } catch (e) { }
-                            }
-
-                            const isCorrectAns = option.is_correct;
-
-                            return (
-                              <div
-                                key={option.id}
-                                className={`flex items-center gap-3 py-3 px-4 rounded-xl text-xs font-bold border transition-smooth ${isCorrectAns
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-900 text-emerald-700 dark:text-emerald-400'
-                                    : selected && !isCorrectAns
-                                      ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-900 text-rose-700 dark:text-rose-400'
-                                      : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                                  }`}
-                              >
-                                <span className={`flex items-center justify-center w-6 h-6 rounded-lg text-[10px] font-black shrink-0 border ${isCorrectAns
-                                    ? 'bg-emerald-500 text-white border-emerald-400'
-                                    : selected && !isCorrectAns
-                                      ? 'bg-rose-500 text-white border-rose-400'
-                                      : 'bg-slate-50 dark:bg-slate-950 border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                                  }`}>
-                                  {getOptionLetter(oIdx)}
-                                </span>
-
-                                <div className="flex-grow">
-                                  <RichQuizContent content={option.option_text} imageClassName="max-h-28" />
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs font-bold font-sans space-y-2">
-                          <p className="text-slate-600 dark:text-slate-400">Your Response: <strong className="text-rose-500">{response?.text_response || 'No answer'}</strong></p>
-                          <p className="text-slate-600 dark:text-slate-400">Correct Solution: <strong className="text-emerald-500">{question.correct_answer}</strong></p>
-                        </div>
-                      )}
+              return (
+                <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                      <h3 className="font-black text-slate-800 dark:text-white text-lg tracking-tight font-sans">Review Attempt Responses</h3>
+                      <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 mt-0.5">
+                        {canViewSolutions
+                          ? 'Read correct answers, solutions, and detailed reference notes'
+                          : 'Your submitted answers are recorded below. Solutions are currently locked.'}
+                      </p>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+
+                    {canViewSolutions ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-400 text-[10px] font-black uppercase tracking-wider shrink-0">
+                        <Unlock className="w-3.5 h-3.5" />
+                        Solutions Unlocked
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleCheckSolutions}
+                        disabled={checkingSolutions}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 border border-indigo-200 dark:border-indigo-900/50 text-indigo-600 dark:text-indigo-400 text-[11px] font-bold transition-smooth shrink-0 disabled:opacity-60"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${checkingSolutions ? 'animate-spin' : ''}`} />
+                        {checkingSolutions ? 'Checking...' : 'Check Status'}
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Solutions Status Banner */}
+                  {canViewSolutions ? (
+                    <div className="flex items-start gap-3 p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
+                      <Unlock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <span>{unlockMessage}</span>
+                    </div>
+                  ) : (
+                    <div className="flex items-start gap-3 p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/50 text-amber-800 dark:text-amber-300 text-xs font-semibold">
+                      <Lock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <p className="font-black text-amber-900 dark:text-amber-200">
+                          Solutions &amp; Correct Answers Are Locked
+                        </p>
+                        <p className="text-[11px] leading-relaxed text-amber-800/90 dark:text-amber-300/90">
+                          {totalAssigned > 0
+                            ? `Solutions will unlock automatically once all assigned students submit (${submittedCount} of ${totalAssigned} submitted), or when your instructor enables solutions for you.`
+                            : 'Solutions will unlock automatically once your instructor releases them for you.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-6">
+                    {quiz.questions.map((question, qIdx) => {
+                      const response = responses.find(r => r.question_id === question.id);
+                      const isCorrect = canViewSolutions ? Boolean(response?.is_correct) : null;
+
+                      return (
+                        <div
+                          key={question.id}
+                          className={`p-5 rounded-2xl border transition-smooth ${!canViewSolutions
+                              ? 'border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/20'
+                              : isCorrect
+                                ? 'border-emerald-250/80 dark:border-emerald-900 bg-emerald-50/10 dark:bg-emerald-950/10'
+                                : 'border-rose-250/80 dark:border-rose-900 bg-rose-50/10 dark:bg-rose-950/10'
+                            }`}
+                        >
+                          {/* Response header */}
+                          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4 text-xs font-bold font-sans">
+                            <div className="flex items-center gap-2">
+                              {!canViewSolutions ? (
+                                <Lock className="w-4 h-4 text-amber-500 shrink-0" />
+                              ) : isCorrect ? (
+                                <CheckCircle className="w-5 h-5 text-emerald-500 shrink-0" />
+                              ) : (
+                                <XCircle className="w-5 h-5 text-rose-500 shrink-0" />
+                              )}
+                              <span className={!canViewSolutions
+                                ? 'text-slate-700 dark:text-slate-300'
+                                : isCorrect
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-rose-700 dark:text-rose-455'}>
+                                Question {qIdx + 1}
+                                {canViewSolutions ? ` (${isCorrect ? 'Correct' : 'Incorrect'})` : ' (Submitted)'}
+                              </span>
+                            </div>
+
+                            <span className={`px-2.5 py-0.5 rounded-lg border text-[10px] ${!canViewSolutions
+                                ? 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                                : isCorrect
+                                  ? 'bg-emerald-100 dark:bg-emerald-950/50 border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-400'
+                                  : 'bg-rose-100 dark:bg-rose-950/50 border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-400'
+                              }`}>
+                              {canViewSolutions
+                                ? `${response?.marks_obtained || 0}/${question.marks || 1} Marks`
+                                : `${question.marks || 1} ${question.marks === 1 ? 'Mark' : 'Marks'}`}
+                            </span>
+                          </div>
+
+                          {/* Question text */}
+                          <div className="text-sm font-extrabold text-slate-800 dark:text-white leading-relaxed font-sans mb-4">
+                            <RichQuizContent content={question.question_text} />
+                          </div>
+
+                          {/* Options listing */}
+                          {question.question_type === 'multiple_choice' ? (
+                            <div className="space-y-2">
+                              {question.quiz_options && question.quiz_options.map((option, oIdx) => {
+                                let selected = response?.selected_option_id === option.id;
+                                if (!selected && response?.text_response && response.text_response.startsWith('[')) {
+                                  try {
+                                    const parsed = JSON.parse(response.text_response);
+                                    if (Array.isArray(parsed) && parsed.includes(option.id)) selected = true;
+                                  } catch (e) { }
+                                }
+
+                                const isCorrectAns = canViewSolutions && Boolean(option.is_correct);
+
+                                return (
+                                  <div
+                                    key={option.id}
+                                    className={`flex items-center gap-3 py-3 px-4 rounded-xl text-xs font-bold border transition-smooth ${!canViewSolutions
+                                        ? selected
+                                          ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300'
+                                          : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                                        : isCorrectAns
+                                          ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-900 text-emerald-700 dark:text-emerald-400'
+                                          : selected && !isCorrectAns
+                                            ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-300 dark:border-rose-900 text-rose-700 dark:text-rose-400'
+                                            : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                                      }`}
+                                  >
+                                    <span className={`flex items-center justify-center w-6 h-6 rounded-lg text-[10px] font-black shrink-0 border ${!canViewSolutions
+                                        ? selected
+                                          ? 'bg-indigo-500 text-white border-indigo-400'
+                                          : 'bg-slate-50 dark:bg-slate-950 border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                                        : isCorrectAns
+                                          ? 'bg-emerald-500 text-white border-emerald-400'
+                                          : selected && !isCorrectAns
+                                            ? 'bg-rose-500 text-white border-rose-400'
+                                            : 'bg-slate-50 dark:bg-slate-950 border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400'
+                                      }`}>
+                                      {getOptionLetter(oIdx)}
+                                    </span>
+
+                                    <div className="flex-grow">
+                                      <RichQuizContent content={option.option_text} imageClassName="max-h-28" />
+                                    </div>
+
+                                    {!canViewSolutions && selected && (
+                                      <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-300 shrink-0">
+                                        Your Answer
+                                      </span>
+                                    )}
+                                    {canViewSolutions && isCorrectAns && (
+                                      <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 shrink-0">
+                                        Correct
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="p-3 bg-white dark:bg-slate-900 rounded-xl border border-slate-200/80 dark:border-slate-800 text-xs font-bold font-sans space-y-2">
+                              <p className="text-slate-600 dark:text-slate-400">
+                                Your Response:{' '}
+                                <strong className={!canViewSolutions ? 'text-indigo-600 dark:text-indigo-400' : isCorrect ? 'text-emerald-500' : 'text-rose-500'}>
+                                  {response?.text_response || 'No answer'}
+                                </strong>
+                              </p>
+                              {canViewSolutions && (
+                                <p className="text-slate-600 dark:text-slate-400">
+                                  Correct Answer: <strong className="text-emerald-500">{question.correct_answer}</strong>
+                                </p>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Solution / Explanation Block */}
+                          {canViewSolutions && question.explanation && question.explanation.trim() !== '' && (
+                            <div className="mt-4 p-4 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/50 space-y-1.5">
+                              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                                <BookOpen className="w-3.5 h-3.5" />
+                                Solution / Explanation
+                              </div>
+                              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 leading-relaxed">
+                                <RichQuizContent content={question.explanation} />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       </StudentLayout>

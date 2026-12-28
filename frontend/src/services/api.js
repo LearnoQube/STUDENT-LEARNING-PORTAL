@@ -102,6 +102,9 @@ export const quizAPI = {
   getAttempt: (quizId, attemptId) => API.get(`/quizzes/${quizId}/attempt/${attemptId}`),
   getMyAttempts: (quizId) => API.get(`/quizzes/${quizId}/my-attempts`),
   getAllAttempts: (quizId) => API.get(`/quizzes/${quizId}/all-attempts`),
+  getQuizPermissions: (quizId) => API.get(`/quizzes/${quizId}/permissions`),
+  toggleSolutionsRelease: (quizId, released) => API.put(`/quizzes/${quizId}/solutions-release`, { released }),
+  toggleStudentSolutions: (quizId, studentId, enabled) => API.put(`/quizzes/${quizId}/students/${studentId}/solutions`, { enabled }),
   deleteAttempt: (attemptId) => API.delete(`/quizzes/attempt/${attemptId}`)
 };
 

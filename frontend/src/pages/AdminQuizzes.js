@@ -31,6 +31,20 @@ const AdminQuizzes = () => {
   const [viewingQuizQuestions, setViewingQuizQuestions] = useState(null);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
 
+  // Solutions access management state
+  const [showSolutionsModal, setShowSolutionsModal] = useState(false);
+  const [solutionsQuiz, setSolutionsQuiz] = useState(null);
+  const [solutionsStudents, setSolutionsStudents] = useState([]);
+  const [solutionsMeta, setSolutionsMeta] = useState({
+    solutions_released: false,
+    all_submitted: false,
+    submitted_count: 0,
+    total_assigned: 0
+  });
+  const [loadingSolutionsModal, setLoadingSolutionsModal] = useState(false);
+  const [updatingSolutionsQuiz, setUpdatingSolutionsQuiz] = useState(false);
+  const [updatingSolutionsStudentId, setUpdatingSolutionsStudentId] = useState(null);
+
   const [quizInfo, setQuizInfo] = useState({
     title: '',
     description: '',
@@ -227,6 +241,95 @@ const AdminQuizzes = () => {
       setMessage('Error publishing quiz: ' + error.message);
     } finally {
       setDeletingQuizId(null);
+    }
+  };
+
+  const handleOpenSolutionsModal = async (quiz) => {
+    setSolutionsQuiz(quiz);
+    setShowSolutionsModal(true);
+    setLoadingSolutionsModal(true);
+    try {
+      const response = await fetch(`${getApiUrl()}/quizzes/${quiz.id}/permissions`, {
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`
+        }
+      });
+      if (!response.ok) {
+        throw new Error('Failed to load quiz solution settings');
+      }
+      const data = await response.json();
+      setSolutionsStudents(data.students || []);
+      setSolutionsMeta({
+        solutions_released: Boolean(data.solutions_released),
+        all_submitted: Boolean(data.all_submitted),
+        submitted_count: data.submitted_count ?? 0,
+        total_assigned: data.total_assigned ?? 0
+      });
+    } catch (error) {
+      setMessage('Error: ' + error.message);
+      setSolutionsStudents([]);
+    } finally {
+      setLoadingSolutionsModal(false);
+    }
+  };
+
+  const handleToggleGlobalSolutions = async (quizId, currentlyReleased) => {
+    setUpdatingSolutionsQuiz(true);
+    try {
+      const response = await fetch(`${getApiUrl()}/quizzes/${quizId}/solutions-release`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ released: !currentlyReleased })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to update solutions release');
+      }
+      setMessage(data.message || 'Solutions release setting updated');
+      setSolutionsMeta(prev => ({
+        ...prev,
+        solutions_released: Boolean(data.solutions_released),
+        all_submitted: Boolean(data.all_submitted),
+        submitted_count: data.submitted_count ?? prev.submitted_count,
+        total_assigned: data.total_assigned ?? prev.total_assigned
+      }));
+      loadAllQuizzes();
+    } catch (error) {
+      setMessage('Error: ' + error.message);
+    } finally {
+      setUpdatingSolutionsQuiz(false);
+    }
+  };
+
+  const handleToggleIndividualStudentSolution = async (quizId, studentId, currentlyEnabled) => {
+    setUpdatingSolutionsStudentId(studentId);
+    try {
+      const response = await fetch(`${getApiUrl()}/quizzes/${quizId}/students/${studentId}/solutions`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ enabled: !currentlyEnabled })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to update student solution access');
+      }
+      setSolutionsStudents(prev =>
+        prev.map(s =>
+          s.student_id === studentId
+            ? { ...s, solutions_enabled: Boolean(data.solutions_enabled) }
+            : s
+        )
+      );
+    } catch (error) {
+      setMessage('Error: ' + error.message);
+    } finally {
+      setUpdatingSolutionsStudentId(null);
     }
   };
 
@@ -433,7 +536,7 @@ const AdminQuizzes = () => {
         questions: extractedQuestions
       };
 
-      await fetch(`${getApiUrl()}/quizzes/from-document`, {
+      const response = await fetch(`${getApiUrl()}/quizzes/from-document`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`,
@@ -442,7 +545,12 @@ const AdminQuizzes = () => {
         body: JSON.stringify(payload)
       });
 
-      setMessage('Quiz created successfully!');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to create quiz');
+      }
+
+      setMessage(data.warning ? `Quiz created (Warning: ${data.warning})` : 'Quiz created successfully!');
       setTimeout(() => {
         setShowConfirmation(false);
         setFile(null);
@@ -778,6 +886,24 @@ const AdminQuizzes = () => {
                         ))}
                       </div>
                     )}
+
+                    <div className="form-group" style={{ marginTop: '12px' }}>
+                      <label>Solution / Explanation (Shown to students once unlocked)</label>
+                      <textarea
+                        rows="2"
+                        value={question.explanation || ''}
+                        onChange={(e) => handleEditQuestion(qIdx, 'explanation', e.target.value)}
+                        placeholder="Optional step-by-step solution explanation..."
+                        disabled={loading}
+                      />
+                      {(question.explanationImage || question.explanation?.includes('![')) && (
+                        <div style={{ marginTop: '8px' }}>
+                          <RichQuizContent
+                            content={question.explanationImage ? `${question.explanation || ''}\n![diagram](${question.explanationImage})` : question.explanation}
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
 
@@ -886,6 +1012,22 @@ const AdminQuizzes = () => {
                       <p><strong>Questions:</strong> {quiz.total_questions || 0}</p>
                       <p><strong>Passing Score:</strong> {quiz.passing_score}%</p>
                       <p><strong>Time Limit:</strong> {quiz.time_limit_minutes} minutes</p>
+                      <p>
+                        <strong>Solutions:</strong>{' '}
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            fontSize: '11px',
+                            fontWeight: 'bold',
+                            background: quiz.solutions_released ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                            color: quiz.solutions_released ? '#10b981' : '#f59e0b'
+                          }}
+                        >
+                          {quiz.solutions_released ? 'Released to Everyone' : 'After All Submit'}
+                        </span>
+                      </p>
                       {quiz.description && (
                         <p><strong>Description:</strong> {quiz.description}</p>
                       )}
@@ -918,6 +1060,13 @@ const AdminQuizzes = () => {
                         disabled={deletingQuizId === quiz.id || loading}
                       >
                         {(quiz.visibility || 'Premium Only') === 'Public' ? 'Set Premium' : 'Set Free'}
+                      </button>
+                      <button
+                        className="btn-enable"
+                        onClick={() => handleOpenSolutionsModal(quiz)}
+                        disabled={deletingQuizId === quiz.id || loading}
+                      >
+                        🔓 Solutions
                       </button>
                       {quiz.is_published ? (
                         <button
@@ -999,6 +1148,143 @@ const AdminQuizzes = () => {
                       disabled={loading}
                     >
                       Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Solutions Access Modal */}
+            {showSolutionsModal && solutionsQuiz && (
+              <div className="modal-overlay">
+                <div className="modal-content" style={{ maxWidth: '640px', width: '92%' }}>
+                  <h3>Manage Solutions: "{solutionsQuiz.title}"</h3>
+                  <p style={{ color: '#cbd5e0', marginBottom: '14px', fontSize: '0.88rem' }}>
+                    {solutionsMeta.solutions_released
+                      ? 'Solutions are currently released to EVERY student who submits this quiz.'
+                      : solutionsMeta.all_submitted
+                        ? 'All assigned students have submitted — solutions are automatically unlocked!'
+                        : `Solutions stay locked until all assigned students submit (${solutionsMeta.submitted_count} / ${solutionsMeta.total_assigned} submitted), or until you enable them below.`}
+                  </p>
+
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', padding: '12px 14px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.1)', marginBottom: '16px', flexWrap: 'wrap' }}>
+                    <div>
+                      <strong style={{ display: 'block', fontSize: '0.9rem', color: '#fff' }}>
+                        Global Release (All Students Who Submit)
+                      </strong>
+                      <span style={{ fontSize: '0.78rem', color: '#a0aec0' }}>
+                        Status: {solutionsMeta.solutions_released ? 'Unlocked for everyone' : 'Auto-unlock after all submit'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={updatingSolutionsQuiz}
+                      onClick={() => handleToggleGlobalSolutions(solutionsQuiz.id, solutionsMeta.solutions_released)}
+                      className={solutionsMeta.solutions_released ? 'btn-cancel' : 'btn-submit'}
+                      style={{ margin: 0 }}
+                    >
+                      {updatingSolutionsQuiz
+                        ? 'Updating...'
+                        : solutionsMeta.solutions_released
+                          ? '🔒 Lock Solutions'
+                          : '🔓 Enable for Everyone'}
+                    </button>
+                  </div>
+
+                  <div className="student-list" style={{ maxHeight: '300px', overflowY: 'auto' }}>
+                    {loadingSolutionsModal ? (
+                      <p>Loading students...</p>
+                    ) : solutionsStudents.length === 0 ? (
+                      <p>No assigned students found for this quiz.</p>
+                    ) : (
+                      solutionsStudents.map((student) => {
+                        const studentName = student.users?.full_name || 'Student';
+                        const studentEmail = student.users?.email || '';
+                        const unlockedGlobally = solutionsMeta.solutions_released || solutionsMeta.all_submitted;
+                        return (
+                          <div
+                            key={student.student_id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: '10px',
+                              padding: '10px 12px',
+                              borderRadius: '8px',
+                              background: 'rgba(255,255,255,0.03)',
+                              border: '1px solid rgba(255,255,255,0.07)',
+                              marginBottom: '8px'
+                            }}
+                          >
+                            <div>
+                              <div style={{ fontWeight: 'bold', color: '#fff', fontSize: '0.88rem' }}>
+                                {studentName}
+                                <span
+                                  style={{
+                                    marginLeft: '8px',
+                                    fontSize: '0.7rem',
+                                    padding: '2px 6px',
+                                    borderRadius: '4px',
+                                    background: student.has_submitted ? 'rgba(16,185,129,0.18)' : 'rgba(148,163,184,0.18)',
+                                    color: student.has_submitted ? '#34d399' : '#cbd5e0'
+                                  }}
+                                >
+                                  {student.has_submitted ? 'Submitted' : 'Pending'}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: '0.75rem', color: '#a0aec0' }}>{studentEmail}</div>
+                            </div>
+
+                            {unlockedGlobally ? (
+                              <span style={{ fontSize: '0.75rem', fontWeight: 'bold', color: '#34d399' }}>
+                                Unlocked
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={updatingSolutionsStudentId === student.student_id}
+                                onClick={() =>
+                                  handleToggleIndividualStudentSolution(
+                                    solutionsQuiz.id,
+                                    student.student_id,
+                                    student.solutions_enabled
+                                  )
+                                }
+                                style={{
+                                  padding: '6px 12px',
+                                  borderRadius: '6px',
+                                  border: student.solutions_enabled ? '1px solid #10b981' : '1px solid rgba(255,255,255,0.2)',
+                                  background: student.solutions_enabled ? 'rgba(16,185,129,0.15)' : 'transparent',
+                                  color: student.solutions_enabled ? '#34d399' : '#e2e8f0',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 'bold',
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                {updatingSolutionsStudentId === student.student_id
+                                  ? '...'
+                                  : student.solutions_enabled
+                                    ? '✓ Enabled'
+                                    : 'Enable'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  <div className="modal-actions">
+                    <button
+                      type="button"
+                      className="btn-cancel"
+                      onClick={() => {
+                        setShowSolutionsModal(false);
+                        setSolutionsQuiz(null);
+                        setSolutionsStudents([]);
+                      }}
+                    >
+                      Close
                     </button>
                   </div>
                 </div>
@@ -1131,8 +1417,9 @@ const AdminQuizzes = () => {
                                 )}
 
                                 {q.explanation && (
-                                  <div style={{ marginTop: '12px', fontSize: '0.8rem', color: '#718096', fontStyle: 'italic' }}>
-                                    <strong>Explanation:</strong> {q.explanation}
+                                  <div style={{ marginTop: '12px', fontSize: '0.8rem', color: '#cbd5e0' }}>
+                                    <strong style={{ display: 'block', marginBottom: '4px', color: '#a0aec0' }}>Explanation:</strong>
+                                    <RichQuizContent content={q.explanation} />
                                   </div>
                                 )}
                               </div>

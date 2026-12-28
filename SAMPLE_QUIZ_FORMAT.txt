@@ -6,6 +6,7 @@ B) To convert light energy into chemical energy stored in glucose
 C) To produce oxygen for respiration only
 D) To absorb water from the soil
 Answer: B
+Solution: Photosynthesis converts sunlight (light energy) into chemical energy stored in glucose molecules.
 
 2. Which of the following is NOT a requirement for photosynthesis?
 A) Chlorophyll
@@ -13,6 +14,7 @@ B) Water
 C) Carbon dioxide
 D) Nitrogen
 Answer: D
+Solution: Photosynthesis requires chlorophyll, sunlight, water, and carbon dioxide. Nitrogen is not directly required for this reaction.
 
 3. During which phase of photosynthesis is glucose produced?
 A) Light-dependent reactions
@@ -20,6 +22,7 @@ B) Light-independent reactions (Calvin Cycle)
 C) Electron transport chain
 D) Water splitting
 Answer: B
+Solution: Glucose is synthesized during the Calvin Cycle (light-independent reactions) using ATP and NADPH from the light-dependent stage.
 
 4. What is the role of chlorophyll in photosynthesis?
 A) To transport water through the plant
@@ -27,6 +30,7 @@ B) To absorb light energy
 C) To produce oxygen
 D) To decompose carbon dioxide
 Answer: B
+Solution: Chlorophyll is the green pigment in chloroplasts that captures light energy to drive photosynthesis.
 
 5. Which wavelength of light is most effectively absorbed by chlorophyll a?
 A) Red and blue light
@@ -34,3 +38,4 @@ B) Green light
 C) Yellow light
 D) Infrared light
 Answer: A
+Solution: Chlorophyll a absorbs red and blue wavelengths most strongly and reflects green light, which is why plants appear green.

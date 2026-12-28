@@ -63,7 +63,8 @@ const QuizCreate = () => {
       optionDImage: '',
       correctAnswer: 'A',
       marks: 5,
-      explanation: ''
+      explanation: '',
+      explanationImage: ''
     }
   ]);
 
@@ -174,7 +175,8 @@ const QuizCreate = () => {
     optionDImage: '',
     correctAnswer: 'A',
     marks: 5,
-    explanation: ''
+    explanation: '',
+    explanationImage: ''
   });
 
   const handleAddManualRow = () => {
@@ -253,8 +255,12 @@ const QuizCreate = () => {
         is_competitive: isCompetitive
       };
 
-      await quizAPI.createQuiz(quizData);
-      triggerToast('Quiz assessment created and published successfully!');
+      const res = await quizAPI.createQuiz(quizData);
+      if (res?.data?.warning) {
+        triggerToast(`Quiz published (Warning: ${res.data.warning})`);
+      } else {
+        triggerToast('Quiz assessment created and published successfully!');
+      }
     } catch (err) {
       console.warn('Backend API failed, simulating local quiz publish:', err);
       triggerToast('Quiz saved locally (Simulated Database Publish)');
@@ -315,6 +321,8 @@ const QuizCreate = () => {
         correctAnswer = q.correct_answer;
       }
 
+      const expParts = splitRichTextAndImage(q.explanation || '');
+
       return {
         questionText: qParts.text,
         questionImage: q.questionImage || qParts.image || '',
@@ -328,7 +336,8 @@ const QuizCreate = () => {
         optionDImage: optParts[3].image,
         correctAnswer,
         marks: q.marks || 5,
-        explanation: q.explanation || ''
+        explanation: expParts.text,
+        explanationImage: q.explanationImage || expParts.image || ''
       };
     });
   };
@@ -569,8 +578,12 @@ const QuizCreate = () => {
         is_competitive: isCompetitive
       };
 
-      await quizAPI.createQuiz(quizData);
-      triggerToast('AI generated quiz from file published successfully!');
+      const res = await quizAPI.createQuiz(quizData);
+      if (res?.data?.warning) {
+        triggerToast(`Quiz published (Warning: ${res.data.warning})`);
+      } else {
+        triggerToast('AI generated quiz from file published successfully!');
+      }
     } catch (err) {
       console.warn('Backend API failed, simulating local generated quiz publish:', err);
       triggerToast('AI Quiz saved locally (Simulated Database Publish)');
@@ -935,14 +948,39 @@ const QuizCreate = () => {
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="text-[10px] text-slate-450 uppercase tracking-wider block">Solution Explanation</label>
-                        <input 
-                          type="text" 
-                          placeholder="e.g. Correct answer has grammar proof..."
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[10px] text-slate-450 uppercase tracking-wider block">Solution Explanation</label>
+                          <label className="inline-flex items-center gap-1 text-[10px] font-black text-indigo-600 dark:text-indigo-400 cursor-pointer hover:underline">
+                            <ImageIcon className="w-3 h-3" />
+                            <span>{q.explanationImage ? 'Replace Diagram' : 'Attach Diagram'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => handleImageFileAttach('manual', idx, 'explanationImage', e.target.files?.[0])}
+                            />
+                          </label>
+                        </div>
+                        <textarea 
+                          rows={2}
+                          placeholder="e.g. Step-by-step explanation shown once solutions unlock..."
                           value={q.explanation}
                           onChange={(e) => handleManualFieldChange(idx, 'explanation', e.target.value)}
-                          className="w-full p-3 rounded-xl border border-slate-205 dark:border-slate-855 bg-slate-50/50 dark:bg-slate-955/50 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                          className="w-full p-3 rounded-xl border border-slate-205 dark:border-slate-855 bg-slate-50/50 dark:bg-slate-955/50 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 resize-y"
                         />
+                        {q.explanationImage && (
+                          <div className="relative inline-block mt-1">
+                            <img src={q.explanationImage} alt="Solution diagram" className="max-h-36 rounded-xl border border-slate-200 dark:border-slate-700 bg-white p-1 object-contain" />
+                            <button
+                              type="button"
+                              onClick={() => handleManualFieldChange(idx, 'explanationImage', '')}
+                              className="absolute -top-2 -right-2 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center shadow"
+                              title="Remove solution diagram"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
 
@@ -1455,13 +1493,58 @@ const QuizCreate = () => {
                       </div>
 
                       <div className="space-y-1.5">
-                        <label className="text-[10px] text-slate-450 uppercase tracking-wider block">Solution Explanation</label>
-                        <input 
-                          type="text" 
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-[10px] text-slate-450 uppercase tracking-wider block">Solution Explanation</label>
+                          <div className="flex items-center gap-2">
+                            {sourcePageImages.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setCropTarget({ mode: 'preview', index: idx, field: 'explanationImage', label: `Q${idx + 1} Solution Diagram` })}
+                                className="inline-flex items-center gap-1 text-[10px] font-black text-indigo-600 dark:text-indigo-400 hover:underline"
+                              >
+                                <Crop className="w-3 h-3" />
+                                Crop
+                              </button>
+                            )}
+                            <label className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-600 dark:text-emerald-400 cursor-pointer hover:underline">
+                              <ImageIcon className="w-3 h-3" />
+                              <span>{q.explanationImage ? 'Replace' : 'Image'}</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => handleImageFileAttach('preview', idx, 'explanationImage', e.target.files?.[0])}
+                              />
+                            </label>
+                          </div>
+                        </div>
+                        <textarea 
+                          rows={2}
+                          placeholder="Optional step-by-step explanation shown once solutions unlock..."
                           value={q.explanation}
                           onChange={(e) => handlePreviewFieldChange(idx, 'explanation', e.target.value)}
-                          className="w-full p-3 rounded-xl border border-slate-205 dark:border-slate-855 bg-slate-50/50 dark:bg-slate-955/50 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
+                          className="w-full p-3 rounded-xl border border-slate-205 dark:border-slate-855 bg-slate-50/50 dark:bg-slate-955/50 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500 resize-y"
                         />
+                        {(q.explanationImage || (q.explanation && q.explanation.includes('!['))) && (
+                          <div className="p-3 rounded-xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800">
+                            <div className="flex items-center justify-between mb-1">
+                              <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">Solution Preview</span>
+                              {q.explanationImage && (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePreviewFieldChange(idx, 'explanationImage', '')}
+                                  className="text-[10px] font-bold text-rose-500 hover:underline"
+                                >
+                                  Remove Diagram
+                                </button>
+                              )}
+                            </div>
+                            <RichQuizContent
+                              content={q.explanationImage ? `${q.explanation}\n![diagram](${q.explanationImage})` : q.explanation}
+                              className="text-xs text-slate-700 dark:text-slate-200"
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
 

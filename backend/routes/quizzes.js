@@ -5,6 +5,13 @@ const { v4: uuidv4 } = require('uuid');
 const multer = require('multer');
 const { extractTextFromDocument, parseQuestionsFromText, hasIncompleteVisualQuestions } = require('../utils/documentParser');
 const { normalizeClassSelection, parseClassList, matchesStudentClass } = require('../utils/classHelper');
+const {
+  isMissingColumnError,
+  getQuizSolutionStatus,
+  toPublicSolutionStatus,
+  sanitizeQuestionsForStudent,
+  sanitizeResponsesForStudent
+} = require('../utils/quizSolutions');
 
 const router = express.Router();
 
@@ -86,13 +93,33 @@ const isMissingVisibilityColumnError = (error) => {
   );
 };
 
+const insertQuestionsWithExplanationFallback = async (questionsData) => {
+  const { error } = await supabase
+    .from('quiz_questions')
+    .insert(questionsData);
+
+  if (error && isMissingColumnError(error, 'explanation')) {
+    const stripped = questionsData.map(({ explanation, ...rest }) => rest);
+    const retry = await supabase
+      .from('quiz_questions')
+      .insert(stripped);
+    return {
+      error: retry.error,
+      warning: "Database column 'quiz_questions.explanation' is missing, so solutions were not saved. Run: ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS explanation TEXT;"
+    };
+  }
+
+  return { error, warning: null };
+};
+
 const decorateQuizForAdmin = (quiz) => {
   if (!quiz) return quiz;
   const visibility = normalizeVisibility(quiz.visibility);
   return {
     ...quiz,
     visibility,
-    is_premium: visibility !== 'Public'
+    is_premium: visibility !== 'Public',
+    solutions_released: Boolean(quiz.solutions_released)
   };
 };
 
@@ -214,6 +241,7 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
       return res.status(400).json({ error: quizError.message });
     }
 
+    let schemaWarning = null;
     // Insert questions if provided
     if (questions && questions.length > 0) {
       const questionsData = [];
@@ -227,6 +255,7 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
         const questionType = q.question_type || q.questionType || 'multiple_choice';
         const marks = q.marks !== undefined ? q.marks : 1;
         const correctAnswer = q.correct_answer || q.correctAnswer || 'A';
+        const explanationText = composeRichText(q.explanation || '', q.explanationImage || q.explanation_image);
 
         questionsData.push({
           id: questionId,
@@ -235,6 +264,7 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
           question_type: questionType,
           marks: marks,
           correct_answer: correctAnswer,
+          explanation: explanationText,
           order_number: idx + 1
         });
 
@@ -267,12 +297,13 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
         }
       });
 
-      const { error: questionsError } = await supabase
-        .from('quiz_questions')
-        .insert(questionsData);
+      const { error: questionsError, warning: qWarning } = await insertQuestionsWithExplanationFallback(questionsData);
 
       if (questionsError) {
         return res.status(400).json({ error: questionsError.message });
+      }
+      if (qWarning) {
+        schemaWarning = qWarning;
       }
 
       if (optionsData.length > 0) {
@@ -326,7 +357,11 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
       resourceId: quizId
     }).catch(err => console.error('Error dispatching quiz upload notification:', err));
 
-    res.status(201).json({ message: 'Quiz created successfully', quiz: quizData[0] });
+    res.status(201).json({
+      message: 'Quiz created successfully',
+      quiz: quizData[0],
+      ...(schemaWarning ? { warning: schemaWarning } : {})
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -593,7 +628,22 @@ router.get('/:id', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: questionsError.message });
     }
 
-    res.json({ ...quizData, questions: questionsData });
+    const isAdmin = req.user && req.user.role === 'admin';
+    const solStatus = await getQuizSolutionStatus(
+      supabase,
+      quizData,
+      req.user?.id,
+      { isAdmin }
+    );
+    const safeQuestions = isAdmin
+      ? questionsData
+      : sanitizeQuestionsForStudent(questionsData, solStatus.canViewSolutions);
+
+    res.json({
+      ...quizData,
+      questions: safeQuestions,
+      solutionsStatus: toPublicSolutionStatus(solStatus)
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -789,6 +839,14 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
       .select('*, quiz_questions(*), quiz_options(*)')
       .eq('quiz_attempt_id', attemptId);
 
+    const solStatus = await getQuizSolutionStatus(
+      supabase,
+      quizData,
+      req.user.id,
+      { hasSubmitted: true }
+    );
+    const safeResponses = sanitizeResponsesForStudent(insertedResponses, solStatus.canViewSolutions);
+
     const resultPayload = {
       message: 'Quiz submitted successfully',
       attempt: normalizeAttempt(updatedAttempt[0]),
@@ -799,7 +857,8 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
         isPassed,
         timeTaken: timeTaken // seconds
       },
-      responses: insertedResponses
+      responses: safeResponses,
+      solutionsStatus: toPublicSolutionStatus(solStatus)
     };
 
     console.log('📤 SENDING RESPONSE:', {
@@ -879,6 +938,17 @@ router.get('/:id/my-attempts', authenticateToken, authorizeRole(['student', 'adm
         .select('*, quiz_questions(*), quiz_options(*)')
         .eq('quiz_attempt_id', latestAttempt.id);
 
+      const isAdmin = req.user && req.user.role === 'admin';
+      const solStatus = await getQuizSolutionStatus(
+        supabase,
+        req.params.id,
+        req.user.id,
+        { isAdmin, hasSubmitted: true }
+      );
+      const safeResponses = isAdmin
+        ? responses
+        : sanitizeResponsesForStudent(responses, solStatus.canViewSolutions);
+
       const result = {
         totalMarks: latestAttempt.total_marks,
         marksObtained: latestAttempt.marks_obtained,
@@ -895,10 +965,16 @@ router.get('/:id/my-attempts', authenticateToken, authorizeRole(['student', 'adm
         dbTotalMarks: latestAttempt.total_marks,
         dbMarksObtained: latestAttempt.marks_obtained,
         timeTaken: result.timeTaken,
+        canViewSolutions: solStatus.canViewSolutions,
         result
       });
 
-      res.json([{ attempt: normalizeAttempt(latestAttempt), result, responses }]);
+      res.json([{
+        attempt: normalizeAttempt(latestAttempt),
+        result,
+        responses: safeResponses,
+        solutionsStatus: toPublicSolutionStatus(solStatus)
+      }]);
     } else {
       res.json([]);
     }
@@ -941,7 +1017,27 @@ router.get('/:id/all-attempts', authenticateToken, authorizeRole(['admin']), asy
       }
     }
 
-    res.json({ attempts: (attempts || []).map(normalizeAttempt), responses: allResponses });
+    const solStatus = await getQuizSolutionStatus(
+      supabase,
+      req.params.id,
+      null,
+      { isAdmin: true }
+    );
+
+    const enrichedAttempts = (attempts || []).map((a) => ({
+      ...normalizeAttempt(a),
+      solutions_enabled: Boolean(solStatus.permissionSolutionsMap[a.student_id])
+    }));
+
+    res.json({
+      attempts: enrichedAttempts,
+      responses: allResponses,
+      solutions_released: solStatus.solutionsReleased,
+      all_submitted: solStatus.allSubmitted,
+      submitted_count: solStatus.submittedCount,
+      total_assigned: solStatus.totalAssigned,
+      student_solutions: solStatus.permissionSolutionsMap
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1261,6 +1357,7 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
       const q = questions[idx];
       const questionId = uuidv4();
       const richQuestionText = composeRichText(q.question_text || q.questionText, q.questionImage || q.question_image);
+      const explanationText = composeRichText(q.explanation || '', q.explanationImage || q.explanation_image);
 
       questionsData.push({
         id: questionId,
@@ -1269,6 +1366,7 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
         question_type: q.question_type || 'multiple_choice',
         marks: q.marks || 1,
         correct_answer: q.correct_answer,
+        explanation: explanationText,
         order_number: idx + 1
       });
 
@@ -1287,9 +1385,7 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
     }
 
     // Insert all questions
-    const { error: questionsError } = await supabase
-      .from('quiz_questions')
-      .insert(questionsData);
+    const { error: questionsError, warning: schemaWarning } = await insertQuestionsWithExplanationFallback(questionsData);
 
     if (questionsError) {
       return res.status(400).json({ error: questionsError.message });
@@ -1340,7 +1436,8 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
     res.status(201).json({
       message: 'Quiz created successfully from document',
       quiz: quizData[0],
-      questions_count: questions.length
+      questions_count: questions.length,
+      ...(schemaWarning ? { warning: schemaWarning } : {})
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1478,26 +1575,55 @@ router.get('/:id/permissions', authenticateToken, authorizeRole(['admin']), asyn
       return res.status(404).json({ error: 'Quiz not found' });
     }
 
-    // Get students with permission to this quiz
-    const { data: permissions, error: permError } = await supabase
+    // Get students with permission to this quiz (handle missing solutions_enabled gracefully)
+    let permissions = [];
+    let permRes = await supabase
       .from('quiz_permissions')
       .select(`
         id,
         student_id,
+        solutions_enabled,
         users:student_id (full_name, email),
         granted_at
       `)
       .eq('quiz_id', quizId)
       .order('granted_at', { ascending: false });
 
-    if (permError) {
-      return res.status(400).json({ error: permError.message });
+    if (permRes.error && isMissingColumnError(permRes.error, 'solutions_enabled')) {
+      permRes = await supabase
+        .from('quiz_permissions')
+        .select(`
+          id,
+          student_id,
+          users:student_id (full_name, email),
+          granted_at
+        `)
+        .eq('quiz_id', quizId)
+        .order('granted_at', { ascending: false });
+      permissions = (permRes.data || []).map((p) => ({ ...p, solutions_enabled: false }));
+    } else if (permRes.error) {
+      return res.status(400).json({ error: permRes.error.message });
+    } else {
+      permissions = permRes.data || [];
     }
+
+    const solStatus = await getQuizSolutionStatus(supabase, quizId, null, { isAdmin: true });
+    const submittedSet = new Set(solStatus.submittedStudentIds || []);
+
+    const enrichedStudents = permissions.map((p) => ({
+      ...p,
+      solutions_enabled: Boolean(p.solutions_enabled),
+      has_submitted: submittedSet.has(p.student_id)
+    }));
 
     res.json({
       quiz: quizData,
-      students: permissions || [],
-      total_students: permissions ? permissions.length : 0
+      students: enrichedStudents,
+      total_students: enrichedStudents.length,
+      solutions_released: solStatus.solutionsReleased,
+      all_submitted: solStatus.allSubmitted,
+      submitted_count: solStatus.submittedCount,
+      total_assigned: solStatus.totalAssigned
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1593,6 +1719,107 @@ router.delete('/:id/permissions/:studentId', authenticateToken, authorizeRole(['
     }
 
     res.json({ message: 'Student access to quiz has been removed' });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Release or hide solutions for everyone who submits a quiz
+router.put('/:id/solutions-release', authenticateToken, authorizeRole(['admin']), async (req, res) => {
+  try {
+    const quizId = req.params.id;
+    const released = Boolean(req.body.released);
+
+    const { data, error } = await supabase
+      .from('quizzes')
+      .update({ solutions_released: released, updated_at: new Date() })
+      .eq('id', quizId)
+      .select();
+
+    if (error) {
+      if (isMissingColumnError(error, 'solutions_released')) {
+        return res.status(400).json({
+          error: "Database column 'quizzes.solutions_released' is missing. Run this SQL in Supabase SQL Editor: ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS solutions_released BOOLEAN DEFAULT FALSE;"
+        });
+      }
+      return res.status(400).json({ error: error.message });
+    }
+
+    if (!data || data.length === 0) {
+      return res.status(404).json({ error: 'Quiz not found' });
+    }
+
+    const solStatus = await getQuizSolutionStatus(supabase, data[0], null, { isAdmin: true });
+
+    res.json({
+      message: released
+        ? 'Solutions released for all students who submit this quiz.'
+        : 'Solutions set back to locked until all assigned students submit.',
+      solutions_released: Boolean(data[0].solutions_released),
+      all_submitted: solStatus.allSubmitted,
+      submitted_count: solStatus.submittedCount,
+      total_assigned: solStatus.totalAssigned,
+      quiz: decorateQuizForAdmin(data[0])
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Enable or disable solutions for a specific student on a quiz
+router.put('/:id/students/:studentId/solutions', authenticateToken, authorizeRole(['admin']), async (req, res) => {
+  try {
+    const { id: quizId, studentId } = req.params;
+    const enabled = Boolean(req.body.enabled);
+
+    const { data: existing, error: fetchError } = await supabase
+      .from('quiz_permissions')
+      .select('id')
+      .eq('quiz_id', quizId)
+      .eq('student_id', studentId)
+      .maybeSingle();
+
+    if (fetchError) {
+      return res.status(400).json({ error: fetchError.message });
+    }
+
+    let opError = null;
+    if (existing) {
+      const { error } = await supabase
+        .from('quiz_permissions')
+        .update({ solutions_enabled: enabled })
+        .eq('id', existing.id);
+      opError = error;
+    } else {
+      const { error } = await supabase
+        .from('quiz_permissions')
+        .insert([{
+          id: uuidv4(),
+          quiz_id: quizId,
+          student_id: studentId,
+          solutions_enabled: enabled,
+          granted_at: new Date()
+        }]);
+      opError = error;
+    }
+
+    if (opError) {
+      if (isMissingColumnError(opError, 'solutions_enabled')) {
+        return res.status(400).json({
+          error: "Database column 'quiz_permissions.solutions_enabled' is missing. Run this SQL in Supabase SQL Editor: ALTER TABLE quiz_permissions ADD COLUMN IF NOT EXISTS solutions_enabled BOOLEAN DEFAULT FALSE;"
+        });
+      }
+      return res.status(400).json({ error: opError.message });
+    }
+
+    res.json({
+      message: enabled
+        ? 'Solutions enabled for this student.'
+        : 'Individual solution access removed for this student.',
+      quiz_id: quizId,
+      student_id: studentId,
+      solutions_enabled: enabled
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
