@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { 
   Bell, 
   User, 
@@ -8,13 +8,16 @@ import {
   LogOut, 
   Menu,
   CheckCircle,
-  AlertCircle
+  AlertCircle,
+  Bot
 } from 'lucide-react';
 import { notificationAPI } from '../../services/api';
 
 const Navbar = ({ isCollapsed, setIsMobileOpen, searchQuery, setSearchQuery }) => {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const showChatbot = user?.role === 'student' && !location.pathname.startsWith('/student/quiz/');
 
   // Silhouette Vector Placeholder Avatar
   const defaultAvatar = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="%2364748b"><circle cx="12" cy="8" r="4"/><path d="M12 14c-6.1 0-8 4-8 4h16s-1.9-4-8-4z"/></svg>`;
@@ -145,7 +148,7 @@ const Navbar = ({ isCollapsed, setIsMobileOpen, searchQuery, setSearchQuery }) =
       </div>
 
       {/* Dynamic Date-Time, Theme & Action Items */}
-      <div className="flex items-center gap-4 md:gap-6">
+      <div className="flex items-center gap-2.5 sm:gap-4 md:gap-6">
         {/* Live Clock Display (Dasher aesthetic) */}
         <div className="hidden lg:flex flex-col items-end">
           <span className="text-sm font-semibold text-slate-800 dark:text-slate-100 tracking-wide tabular-nums font-sans">
@@ -155,6 +158,23 @@ const Navbar = ({ isCollapsed, setIsMobileOpen, searchQuery, setSearchQuery }) =
             {formatDate(time)}
           </span>
         </div>
+
+        {/* AI Chatbot Button */}
+        {showChatbot && (
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('toggle-ai-chat'))}
+            title="LearnoQube AI Assistant"
+            aria-label="Open LearnoQube AI Assistant"
+            className="group relative flex items-center justify-center gap-2 h-[42px] px-2.5 sm:px-3.5 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white shadow-sm hover:shadow-md hover:shadow-indigo-500/25 active:scale-95 transition-smooth focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:ring-offset-1"
+          >
+            <Bot className="w-5 h-5 shrink-0 transition-transform duration-200 group-hover:scale-110" />
+            <span className="hidden sm:inline text-sm font-semibold tracking-wide whitespace-nowrap">
+              Ask AI
+            </span>
+            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-slate-900"></span>
+          </button>
+        )}
 
         {/* Notifications Center */}
         <div className="relative" ref={notificationRef}>
