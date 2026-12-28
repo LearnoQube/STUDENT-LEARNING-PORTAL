@@ -232,6 +232,15 @@ const QuizPage = () => {
     });
   };
 
+  const handleClearAnswer = (questionId) => {
+    setAnswers((prev) => {
+      if (!(questionId in prev)) return prev;
+      const next = { ...prev };
+      delete next[questionId];
+      return next;
+    });
+  };
+
   const handleCheckSolutions = async () => {
     try {
       setCheckingSolutions(true);
@@ -446,7 +455,7 @@ const QuizPage = () => {
           </div>
 
           {/* Right Column: Detailed Review Questions list (8 cols) */}
-          <div className="lg:col-span-8 space-y-6">
+          <div className="lg:col-span-8 min-w-0 space-y-6">
             {(() => {
               const canViewSolutions = Boolean(solutionsStatus?.canViewSolutions);
               const submittedCount = solutionsStatus?.submittedCount ?? 0;
@@ -461,7 +470,7 @@ const QuizPage = () => {
                     : 'All assigned students have submitted. Solutions are now unlocked.';
 
               return (
-                <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas space-y-6">
+                <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas space-y-6 min-w-0">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                     <div>
                       <h3 className="font-black text-slate-800 dark:text-white text-lg tracking-tight font-sans">Review Attempt Responses</h3>
@@ -520,7 +529,7 @@ const QuizPage = () => {
                       return (
                         <div
                           key={question.id}
-                          className={`p-5 rounded-2xl border transition-smooth ${!canViewSolutions
+                          className={`p-4 sm:p-5 rounded-2xl border transition-smooth min-w-0 ${!canViewSolutions
                               ? 'border-slate-200/80 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/20'
                               : isCorrect
                                 ? 'border-emerald-250/80 dark:border-emerald-900 bg-emerald-50/10 dark:bg-emerald-950/10'
@@ -581,7 +590,7 @@ const QuizPage = () => {
                                 return (
                                   <div
                                     key={option.id}
-                                    className={`flex items-center gap-3 py-3 px-4 rounded-xl text-xs font-bold border transition-smooth ${!canViewSolutions
+                                    className={`flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 py-3 px-3 sm:px-4 rounded-xl text-xs font-bold border transition-smooth min-w-0 ${!canViewSolutions
                                         ? selected
                                           ? 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-300 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300'
                                           : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-400'
@@ -592,7 +601,7 @@ const QuizPage = () => {
                                             : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                                       }`}
                                   >
-                                    <span className={`flex items-center justify-center w-6 h-6 rounded-lg text-[10px] font-black shrink-0 border ${!canViewSolutions
+                                    <span className={`order-1 flex items-center justify-center w-6 h-6 rounded-lg text-[10px] font-black shrink-0 border ${!canViewSolutions
                                         ? selected
                                           ? 'bg-indigo-500 text-white border-indigo-400'
                                           : 'bg-slate-50 dark:bg-slate-950 border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400'
@@ -605,17 +614,17 @@ const QuizPage = () => {
                                       {getOptionLetter(oIdx)}
                                     </span>
 
-                                    <div className="flex-grow">
+                                    <div className="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 min-w-0">
                                       <RichQuizContent content={option.option_text} imageClassName="max-h-28" />
                                     </div>
 
                                     {!canViewSolutions && selected && (
-                                      <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-300 shrink-0">
+                                      <span className="order-2 sm:order-3 ml-auto text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-300 shrink-0 whitespace-nowrap">
                                         Your Answer
                                       </span>
                                     )}
                                     {canViewSolutions && isCorrectAns && (
-                                      <span className="text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 shrink-0">
+                                      <span className="order-2 sm:order-3 ml-auto text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 shrink-0 whitespace-nowrap">
                                         Correct
                                       </span>
                                     )}
@@ -688,7 +697,10 @@ const QuizPage = () => {
   const progress = ((currentQuestionIdx + 1) / quiz.questions.length) * 100;
   const isLastQuestion = currentQuestionIdx === quiz.questions.length - 1;
 
-  const multipleCorrect = currentQuestion.question_type === 'multiple_choice' && currentQuestion.quiz_options && currentQuestion.quiz_options.filter(o => o.is_correct).length > 1;
+  const multipleCorrect = currentQuestion.question_type === 'multiple_choice' && (
+    Boolean(currentQuestion.is_multiple_select) ||
+    Boolean(currentQuestion.quiz_options && currentQuestion.quiz_options.filter(o => o.is_correct).length > 1)
+  );
 
   const formatTimer = (secs) => {
     const mins = Math.floor(secs / 60);
@@ -757,6 +769,11 @@ const QuizPage = () => {
             <div className="py-6 flex-grow flex flex-col justify-center">
               {currentQuestion.question_type === 'multiple_choice' ? (
                 <div className="space-y-3">
+                  {multipleCorrect && (
+                    <p className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                      Multiple answers allowed — select all correct options.
+                    </p>
+                  )}
                   {currentQuestion.quiz_options && currentQuestion.quiz_options.map((option, oIdx) => {
                     const isChecked = multipleCorrect
                       ? (Array.isArray(answers[currentQuestion.id]) && answers[currentQuestion.id].includes(option.id))
@@ -764,7 +781,9 @@ const QuizPage = () => {
 
                     return (
                       <button
+                        type="button"
                         key={option.id}
+                        aria-pressed={isChecked}
                         onClick={() => {
                           if (multipleCorrect) {
                             const curAnswers = Array.isArray(answers[currentQuestion.id]) ? [...answers[currentQuestion.id]] : [];
@@ -776,7 +795,10 @@ const QuizPage = () => {
                             }
                             handleAnswerChange(currentQuestion.id, curAnswers);
                           } else {
-                            handleAnswerChange(currentQuestion.id, option.id);
+                            handleAnswerChange(
+                              currentQuestion.id,
+                              answers[currentQuestion.id] === option.id ? null : option.id
+                            );
                           }
                         }}
                         className={`flex items-center gap-3 w-full text-left py-3.5 px-4 rounded-2xl text-xs font-bold border transition-smooth group ${isChecked
@@ -790,7 +812,7 @@ const QuizPage = () => {
                           }`}>
                           {getOptionLetter(oIdx)}
                         </span>
-                        <div className="flex-grow">
+                        <div className="flex-grow min-w-0">
                           <RichQuizContent content={option.option_text} imageClassName="max-h-28" />
                         </div>
                       </button>
@@ -805,6 +827,20 @@ const QuizPage = () => {
                   placeholder="Enter your short written response here..."
                   className="w-full p-4 text-xs rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950 text-slate-700 dark:text-slate-205 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 focus:ring-4 focus:ring-indigo-500/10 transition-smooth font-bold"
                 />
+              )}
+
+              {isQuestionAnswered(currentQuestion.id) && (
+                <div className="flex justify-end pt-3">
+                  <button
+                    type="button"
+                    onClick={() => handleClearAnswer(currentQuestion.id)}
+                    disabled={isSubmitting}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:border-rose-200 dark:hover:border-rose-900 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 text-[11px] font-bold transition-smooth disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    Clear Response
+                  </button>
+                </div>
               )}
             </div>
 
