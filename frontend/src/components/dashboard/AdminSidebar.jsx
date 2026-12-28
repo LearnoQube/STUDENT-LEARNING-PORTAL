@@ -161,7 +161,7 @@ const AdminSidebar = ({
         className={`fixed top-0 bottom-0 left-0 z-50 flex flex-col bg-[#F8FAFF] text-[#1E293B] border-r border-[#E5E7EB] shadow-md transition-all duration-300 backdrop-blur-md
           ${isMobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
           ${isCollapsed ? 'items-center' : 'items-stretch'}
-          w-[280px] md:block`}
+          w-[280px] md:flex`}
       >
         {/* Top Header Logo */}
         <div className="flex items-center justify-between h-20 px-6 border-b border-[#E5E7EB] shrink-0 w-full relative">
@@ -220,7 +220,7 @@ const AdminSidebar = ({
         </div>
 
         {/* Scrollable Navigation Area */}
-        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 space-y-6 w-full sidebar-scroll-container">
+        <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 py-4 space-y-6 w-full sidebar-scroll-container">
           
           {/* Main Dashboard Link */}
           <div className="space-y-1">
