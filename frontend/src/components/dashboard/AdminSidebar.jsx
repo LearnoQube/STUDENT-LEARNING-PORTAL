@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   User,
+  GraduationCap,
   Languages,
   BookOpen,
   Compass,
@@ -50,6 +51,8 @@ const AdminSidebar = ({
     setIsMobileOpen(false);
     if (item.key === 'user') {
       navigate('/admin/settings');
+    } else if (item.key === 'promotions') {
+      navigate('/admin/users');
     } else {
       alert(`Portal settings: ${item.name} panel loaded.`);
     }
@@ -69,13 +72,16 @@ const AdminSidebar = ({
 
   // Settings Links (Logout removed to be sticky bottom)
   const settingsItems = [
+    { name: 'Users & Promotions', icon: GraduationCap, key: 'promotions' },
     { name: 'User Settings', icon: User, key: 'user' }
   ];
 
   // Determine active route states
   const isDashboardActive = location.pathname === '/admin/dashboard';
   const isSubjectActive = (subName) => location.pathname === `/admin/subject/${subName.toLowerCase()}`;
-  const isSettingsActive = (key) => key === 'user' && location.pathname === '/admin/settings';
+  const isSettingsActive = (key) =>
+    (key === 'user' && location.pathname === '/admin/settings') ||
+    (key === 'promotions' && location.pathname === '/admin/users');
 
   // Reactive Theme Accent state
   const [themeAccent, setThemeAccent] = React.useState(() => localStorage.getItem('admin_theme_accent') || 'purple');

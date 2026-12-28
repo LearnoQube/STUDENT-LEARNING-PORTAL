@@ -152,7 +152,9 @@ export const aiAPI = {
 // User/Student APIs
 export const userAPI = {
   deleteUser: (id) => API.delete(`/users/${id}`),
-  updateUserSubscription: (id, data) => API.put(`/users/${id}/subscription`, data)
+  updateUserSubscription: (id, data) => API.put(`/users/${id}/subscription`, data),
+  updateUserClass: (id, data) => API.put(`/users/${id}/class`, data),
+  bulkPromoteStudents: (data) => API.post('/users/promote', data)
 };
 
 // Notification APIs

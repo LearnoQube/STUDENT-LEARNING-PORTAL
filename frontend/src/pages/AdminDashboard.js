@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { analyticsAPI, userAPI } from '../services/api';
 import AdminLayout from '../layouts/AdminLayout';
 import CustomSelect from '../components/dashboard/CustomSelect';
@@ -101,6 +102,7 @@ const MOBILE_SUBJECT_LABELS = {
 };
 
 const AdminDashboard = () => {
+  const navigate = useNavigate();
   // Core filter states (Dashboard table remains static from sidebar subject clicks)
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -554,6 +556,13 @@ const AdminDashboard = () => {
 
             {/* Quick Actions Panel */}
             <div className="flex flex-wrap items-center gap-3 shrink-0">
+              <button
+                onClick={() => navigate('/admin/users')}
+                className="flex items-center gap-2 py-2.5 px-4 rounded-xl text-xs font-black bg-indigo-500 hover:bg-indigo-600 border border-indigo-400/50 text-white shadow-md transition-all duration-200"
+              >
+                <GraduationCap className="w-3.5 h-3.5" />
+                Promote Students
+              </button>
               <button 
                 onClick={triggerRefresh}
                 className={`flex items-center gap-2 py-2.5 px-4 rounded-xl text-xs font-black bg-slate-900 border border-slate-850 hover:bg-slate-800 hover:text-white transition-all duration-200 text-slate-300 ${loading ? 'animate-spin' : ''}`}

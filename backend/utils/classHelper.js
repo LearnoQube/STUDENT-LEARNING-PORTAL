@@ -1,4 +1,66 @@
 const STANDARD_CLASSES = ['Class 6', 'Class 7', 'Class 8', 'Class 9', 'Class 10'];
+const STUDENT_CLASS_OPTIONS = [...STANDARD_CLASSES, 'Graduated'];
+
+/**
+ * Returns the academic year label (e.g. "2025-2026") using April as the
+ * start of a new academic year.
+ * @param {Date|string|number} [date]
+ * @returns {string}
+ */
+function getAcademicYear(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date);
+  const year = Number.isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
+  const month = Number.isNaN(d.getTime()) ? new Date().getMonth() : d.getMonth(); // 0-indexed (3 = April)
+  return month >= 3 ? `${year}-${year + 1}` : `${year - 1}-${year}`;
+}
+
+/**
+ * Advances an academic year string (e.g. "2025-2026" -> "2026-2027").
+ * Falls back to getAcademicYear() if input cannot be parsed.
+ * @param {string|null|undefined} academicYear
+ * @returns {string}
+ */
+function getNextAcademicYear(academicYear) {
+  if (typeof academicYear === 'string') {
+    const match = academicYear.trim().match(/^(\d{4})-(\d{4})$/);
+    if (match) {
+      const start = parseInt(match[1], 10);
+      return `${start + 1}-${start + 2}`;
+    }
+  }
+  return getAcademicYear();
+}
+
+/**
+ * Validates and canonicalizes a single student class option (Class 6..10 or Graduated).
+ * Returns '' if invalid.
+ * @param {string} value
+ * @returns {string}
+ */
+function canonicalizeStudentClass(value) {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  const matched = STUDENT_CLASS_OPTIONS.find(
+    (cls) => cls.toLowerCase() === trimmed.toLowerCase()
+  );
+  return matched || '';
+}
+
+/**
+ * Returns the next class in progression (Class 6 -> Class 7, ..., Class 10 -> Graduated).
+ * Returns null when already Graduated or unrecognized.
+ * @param {string|null|undefined} currentClass
+ * @returns {string|null}
+ */
+function getNextClass(currentClass) {
+  const canonical = canonicalizeStudentClass(String(currentClass || ''));
+  if (!canonical || canonical === 'Graduated') return null;
+  const idx = STANDARD_CLASSES.indexOf(canonical);
+  if (idx === -1) return null;
+  if (idx === STANDARD_CLASSES.length - 1) return 'Graduated';
+  return STANDARD_CLASSES[idx + 1];
+}
 
 function canonicalizeClassName(value) {
   if (typeof value !== 'string') return '';
@@ -107,7 +169,12 @@ function matchesStudentClass(resourceClass, studentClass) {
 
 module.exports = {
   STANDARD_CLASSES,
+  STUDENT_CLASS_OPTIONS,
+  getAcademicYear,
+  getNextAcademicYear,
   canonicalizeClassName,
+  canonicalizeStudentClass,
+  getNextClass,
   parseClassList,
   normalizeClassSelection,
   matchesStudentClass

@@ -4,7 +4,7 @@ const { authenticateToken, authorizeRole } = require('../middleware/auth');
 const { v4: uuidv4 } = require('uuid');
 const multer = require('multer');
 const { extractTextFromDocument, parseQuestionsFromText, hasIncompleteVisualQuestions } = require('../utils/documentParser');
-const { normalizeClassSelection, parseClassList, matchesStudentClass } = require('../utils/classHelper');
+const { normalizeClassSelection, parseClassList, matchesStudentClass, getAcademicYear } = require('../utils/classHelper');
 const {
   isMissingColumnError,
   getQuizSolutionStatus,
@@ -496,16 +496,14 @@ router.get('/', async (req, res) => {
         });
       }
 
-      // If studentClass is missing in token, fetch from users table
-      if (!studentClass) {
-        const { data: userData } = await supabase
-          .from('users')
-          .select('class')
-          .eq('id', userId)
-          .single();
-        if (userData && userData.class) {
-          studentClass = userData.class;
-        }
+      // Always read fresh class from users table so promotions take effect immediately (ignoring stale JWT class)
+      const { data: userData } = await supabase
+        .from('users')
+        .select('class')
+        .eq('id', userId)
+        .single();
+      if (userData && userData.class !== undefined) {
+        studentClass = userData.class;
       }
 
       // Return class-matching non-competitive quizzes, marking unsubscribed ones as locked
@@ -683,21 +681,33 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
 
     const { answers, startedAt } = req.body; // answers: [{question_id, option_id_or_text}, ...]
 
-    // Create quiz attempt
+    // Create quiz attempt (tagged with student's current class & academic year for history preservation)
     const attemptId = uuidv4();
-    const { data: attemptData, error: attemptError } = await supabase
+    const attemptInsertPayload = {
+      id: attemptId,
+      student_id: req.user.id,
+      quiz_id: quizId,
+      status: 'submitted',
+      started_at: startedAt ? new Date(startedAt) : new Date(),
+      submitted_at: new Date(),
+      student_class: req.user.class || null,
+      academic_year: req.user.academic_year || getAcademicYear()
+    };
+
+    let { data: attemptData, error: attemptError } = await supabase
       .from('quiz_attempts')
-      .insert([
-        {
-          id: attemptId,
-          student_id: req.user.id,
-          quiz_id: quizId,
-          status: 'submitted',
-          started_at: startedAt ? new Date(startedAt) : new Date(),
-          submitted_at: new Date()
-        }
-      ])
+      .insert([attemptInsertPayload])
       .select();
+
+    if (attemptError && (isMissingColumnError(attemptError, 'student_class') || isMissingColumnError(attemptError, 'academic_year'))) {
+      const { student_class, academic_year, ...legacyAttempt } = attemptInsertPayload;
+      const retry = await supabase
+        .from('quiz_attempts')
+        .insert([legacyAttempt])
+        .select();
+      attemptData = retry.data;
+      attemptError = retry.error;
+    }
 
     if (attemptError) {
       return res.status(400).json({ error: attemptError.message });
