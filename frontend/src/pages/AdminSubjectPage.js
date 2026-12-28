@@ -25,9 +25,7 @@ import {
   ListVideo,
   ArrowLeft,
   Layers,
-  Radio,
-  Lock,
-  Unlock
+  Radio
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomSelect from '../components/dashboard/CustomSelect';
@@ -41,7 +39,6 @@ import PlaylistImportPanel from '../components/video/PlaylistImportPanel';
 import SubjectLiveClassPanel from '../components/dashboard/SubjectLiveClassPanel';
 import MaterialViewerModal from '../components/MaterialViewerModal';
 import { validateGoogleDriveUrl } from '../utils/driveHelper';
-import { formatSubmissionDate } from '../utils/dateHelper';
 import {
   getYoutubeId,
   getYoutubePlaylistId,
@@ -292,21 +289,6 @@ const AdminSubjectPage = () => {
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [studentToDelete, setStudentToDelete] = useState(null);
 
-  // View Quiz Student Attempts Modal States
-  const [showAttemptsModal, setShowAttemptsModal] = useState(false);
-  const [modalQuiz, setModalQuiz] = useState(null);
-  const [modalAttempts, setModalAttempts] = useState([]);
-  const [modalSolutionsMeta, setModalSolutionsMeta] = useState({
-    solutions_released: false,
-    all_submitted: false,
-    submitted_count: 0,
-    total_assigned: 0
-  });
-  const [updatingSolutionRelease, setUpdatingSolutionRelease] = useState(false);
-  const [updatingStudentSolutionId, setUpdatingStudentSolutionId] = useState(null);
-  const [loadingAttempts, setLoadingAttempts] = useState(false);
-  const [resettingAttemptId, setResettingAttemptId] = useState(null);
-
   const handlePlayVideo = (video) => {
     if (!video?.id) return;
     const backToParams = new URLSearchParams();
@@ -417,12 +399,6 @@ const AdminSubjectPage = () => {
   const [quizPage, setQuizPage] = useState(1);
   const [viewingQuizQuestions, setViewingQuizQuestions] = useState(null);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
-  const [modalResponses, setModalResponses] = useState([]);
-  const [selectedAttemptForResponse, setSelectedAttemptForResponse] = useState(null);
-  const [showResponseModal, setShowResponseModal] = useState(false);
-  const [loadingResponseDetail, setLoadingResponseDetail] = useState(false);
-  const [viewingQuizForResponse, setViewingQuizForResponse] = useState(null);
-
   const loadRealQuizzes = async () => {
     try {
       const response = await fetch(`${getApiUrl()}/quizzes/admin/all-quizzes`, {
@@ -521,180 +497,20 @@ const AdminSubjectPage = () => {
     }
   };
 
-  const openAttemptsModal = async (quiz) => {
-    setModalQuiz(quiz);
-    setShowAttemptsModal(true);
-    setLoadingAttempts(true);
-    try {
-      const response = await fetch(`${getApiUrl()}/quizzes/${quiz.id}/all-attempts`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setModalAttempts(data.attempts || []);
-        setModalResponses(data.responses || []);
-        setModalSolutionsMeta({
-          solutions_released: Boolean(data.solutions_released),
-          all_submitted: Boolean(data.all_submitted),
-          submitted_count: data.submitted_count ?? 0,
-          total_assigned: data.total_assigned ?? 0
-        });
-      } else {
-        setModalAttempts([]);
-        setModalResponses([]);
-        setModalSolutionsMeta({
-          solutions_released: false,
-          all_submitted: false,
-          submitted_count: 0,
-          total_assigned: 0
-        });
-      }
-    } catch (err) {
-      console.error('Error fetching quiz attempts:', err);
-      setModalAttempts([]);
-      setModalResponses([]);
-    } finally {
-      setLoadingAttempts(false);
+  const handleOpenQuizPerformance = (quiz) => {
+    if (!quiz?.id) return;
+    const backToParams = new URLSearchParams();
+    backToParams.set('tab', 'quizzes');
+    if (selectedClass) {
+      backToParams.set('class', selectedClass);
     }
-  };
-
-  const handleViewStudentResponse = async (attempt) => {
-    setLoadingResponseDetail(true);
-    try {
-      const response = await fetch(`${getApiUrl()}/quizzes/${attempt.quiz_id}`, {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      if (!response.ok) {
-        throw new Error('Failed to fetch quiz details');
+    const backTo = `/admin/subject/${(subjectName || '').toLowerCase()}?${backToParams.toString()}`;
+    navigate(`/admin/subject/${(subjectName || '').toLowerCase()}/quizzes/${quiz.id}/performance`, {
+      state: {
+        backTo,
+        quiz
       }
-      const fullQuiz = await response.json();
-      setViewingQuizForResponse(fullQuiz);
-      setSelectedAttemptForResponse(attempt);
-      setShowResponseModal(true);
-    } catch (e) {
-      showAlert('Error loading response details: ' + e.message, 'error');
-    } finally {
-      setLoadingResponseDetail(false);
-    }
-  };
-
-  const handleToggleQuizSolutionsRelease = async () => {
-    if (!modalQuiz) return;
-    const nextReleased = !modalSolutionsMeta.solutions_released;
-    setUpdatingSolutionRelease(true);
-    try {
-      const response = await fetch(`${getApiUrl()}/quizzes/${modalQuiz.id}/solutions-release`, {
-        method: 'PUT',
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ released: nextReleased })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to update solutions release');
-      }
-      setModalSolutionsMeta(prev => ({
-        ...prev,
-        solutions_released: Boolean(data.solutions_released),
-        all_submitted: Boolean(data.all_submitted),
-        submitted_count: data.submitted_count ?? prev.submitted_count,
-        total_assigned: data.total_assigned ?? prev.total_assigned
-      }));
-      loadRealQuizzes();
-    } catch (err) {
-      showAlert('Error updating solutions release: ' + err.message, 'error');
-    } finally {
-      setUpdatingSolutionRelease(false);
-    }
-  };
-
-  const handleToggleStudentSolutions = async (attempt) => {
-    if (!modalQuiz || !attempt?.student_id) return;
-    const nextEnabled = !attempt.solutions_enabled;
-    setUpdatingStudentSolutionId(attempt.student_id);
-    try {
-      const response = await fetch(`${getApiUrl()}/quizzes/${modalQuiz.id}/students/${attempt.student_id}/solutions`, {
-        method: 'PUT',
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ enabled: nextEnabled })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to update student solution access');
-      }
-      setModalAttempts(prev =>
-        prev.map(a =>
-          a.student_id === attempt.student_id
-            ? { ...a, solutions_enabled: Boolean(data.solutions_enabled) }
-            : a
-        )
-      );
-    } catch (err) {
-      showAlert('Error updating student solution access: ' + err.message, 'error');
-    } finally {
-      setUpdatingStudentSolutionId(null);
-    }
-  };
-
-  const handleResetAttempt = async (attemptId) => {
-    const confirmed = await showConfirm({
-      title: 'Reset Student Attempt?',
-      message: "Are you sure you want to reset this student's attempt? This will permanently delete their score and answers, allowing them to retake the quiz.",
-      confirmText: 'Yes, Reset',
-      cancelText: 'Cancel',
-      variant: 'danger'
     });
-    if (!confirmed) {
-      return;
-    }
-    setResettingAttemptId(attemptId);
-    try {
-      const response = await fetch(`${getApiUrl()}/quizzes/attempt/${attemptId}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      if (response.ok) {
-        showAlert('Student attempt reset successfully.', 'success');
-        // Refresh attempts within the modal
-        if (modalQuiz) {
-          const res = await fetch(`${getApiUrl()}/quizzes/${modalQuiz.id}/all-attempts`, {
-            headers: {
-              'Authorization': `Bearer ${localStorage.getItem('token')}`
-            }
-          });
-          if (res.ok) {
-            const data = await res.json();
-            setModalAttempts(data.attempts || []);
-            setModalSolutionsMeta({
-              solutions_released: Boolean(data.solutions_released),
-              all_submitted: Boolean(data.all_submitted),
-              submitted_count: data.submitted_count ?? 0,
-              total_assigned: data.total_assigned ?? 0
-            });
-          }
-        }
-        // Refresh parent quiz table
-        loadRealQuizzes();
-      } else {
-        const errData = await response.json();
-        showAlert('Error resetting attempt: ' + (errData.error || 'Failed response'), 'error');
-      }
-    } catch (err) {
-      showAlert('Error resetting attempt: ' + err.message, 'error');
-    } finally {
-      setResettingAttemptId(null);
-    }
   };
 
   const loadRealVideos = async () => {
@@ -3018,7 +2834,7 @@ const AdminSubjectPage = () => {
                             <td className="py-3.5 px-6 text-center">
                               <div className="flex items-center justify-center gap-2">
                                 <button 
-                                  onClick={() => openAttemptsModal(qz)}
+                                  onClick={() => handleOpenQuizPerformance(qz)}
                                   className="p-1.5 rounded-md hover:bg-[#e0e7ff] dark:hover:bg-indigo-950/30 text-slate-500 hover:text-indigo-650 transition-colors duration-150"
                                   title="View Student Performance"
                                 >
@@ -3794,239 +3610,6 @@ const AdminSubjectPage = () => {
       </AnimatePresence>
 
       {/* ----------------------------------------------------
-      // DIALOG COMPONENT: VIEW STUDENT QUIZ MARKS & ATTEMPTS MODAL
-      // ---------------------------------------------------- */}
-      <AnimatePresence>
-        {showAttemptsModal && modalQuiz && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white dark:bg-slate-955 rounded-3xl border border-slate-200 dark:border-slate-900 shadow-2xl max-w-4xl w-full p-6 relative overflow-hidden text-slate-800 dark:text-slate-200 my-8 flex flex-col max-h-[85vh]"
-            >
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-500 to-purple-500 animate-pulse" />
-              
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-900 shrink-0">
-                <div>
-                  <h3 className="font-black text-slate-850 dark:text-slate-100 text-sm tracking-wide font-sans">
-                    Student Performance Overview
-                  </h3>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-0.5">
-                    Assessment: {modalQuiz.title} ({modalQuiz.questions} Qs)
-                  </p>
-                </div>
-                <button 
-                  onClick={() => { setShowAttemptsModal(false); setModalQuiz(null); setModalAttempts([]); }}
-                  className="p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-350 transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto py-4 text-xs font-semibold space-y-4">
-                {/* Solutions Release Control Bar */}
-                {!loadingAttempts && (
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/40">
-                    <div className="flex items-start gap-2.5">
-                      {modalSolutionsMeta.solutions_released || modalSolutionsMeta.all_submitted ? (
-                        <Unlock className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                      ) : (
-                        <Lock className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
-                      )}
-                      <div>
-                        <p className="text-xs font-black text-slate-800 dark:text-slate-100">
-                          {modalSolutionsMeta.solutions_released
-                            ? 'Solutions Released to Everyone'
-                            : modalSolutionsMeta.all_submitted
-                              ? 'All Assigned Students Submitted — Solutions Unlocked'
-                              : 'Solutions Locked Until All Students Submit'}
-                        </p>
-                        <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 mt-0.5">
-                          {modalSolutionsMeta.total_assigned > 0
-                            ? `${modalSolutionsMeta.submitted_count} / ${modalSolutionsMeta.total_assigned} assigned students submitted`
-                            : 'No assigned students recorded yet'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={updatingSolutionRelease}
-                      onClick={handleToggleQuizSolutionsRelease}
-                      className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider border transition-all shrink-0 cursor-pointer disabled:opacity-50 ${
-                        modalSolutionsMeta.solutions_released
-                          ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
-                          : 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
-                      }`}
-                    >
-                      {modalSolutionsMeta.solutions_released ? (
-                        <>
-                          <Lock className="w-3.5 h-3.5" />
-                          {updatingSolutionRelease ? 'Updating...' : 'Lock for Everyone'}
-                        </>
-                      ) : (
-                        <>
-                          <Unlock className="w-3.5 h-3.5" />
-                          {updatingSolutionRelease ? 'Updating...' : 'Enable for Everyone'}
-                        </>
-                      )}
-                    </button>
-                  </div>
-                )}
-
-                {loadingAttempts ? (
-                  <div className="flex flex-col items-center justify-center py-16 space-y-3">
-                    <div className="w-8 h-8 rounded-full border-4 border-indigo-500 border-t-transparent animate-spin" />
-                    <span className="text-slate-400 dark:text-slate-550 font-bold uppercase tracking-wider text-[10px]">Loading student results...</span>
-                  </div>
-                ) : modalAttempts.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-16 text-center space-y-4">
-                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/20 text-indigo-500 border border-indigo-100 dark:border-indigo-900/30 flex items-center justify-center shadow-sm">
-                      <ClipboardList className="w-6 h-6 stroke-[1.5]" />
-                    </div>
-                    <div>
-                      <h4 className="text-slate-700 dark:text-slate-300 font-bold text-xs">No Attempts Recorded</h4>
-                      <p className="text-slate-400 dark:text-slate-500 text-[11px] mt-1 max-w-xs font-semibold">
-                        No students have attempted this quiz assessment yet. Attempt statistics will appear here automatically.
-                      </p>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto w-full rounded-2xl border border-slate-100 dark:border-slate-900">
-                    <table className="w-full border-collapse text-left text-xs font-sans">
-                      <thead>
-                        <tr className="bg-slate-50/70 dark:bg-slate-900/50 text-slate-500 uppercase tracking-widest text-[9px] font-black border-b border-slate-100 dark:border-slate-900 select-none">
-                          <th className="py-3 px-4">Student</th>
-                          <th className="py-3 px-4">Submitted At</th>
-                          <th className="py-3 px-4 text-center">Score</th>
-                          <th className="py-3 px-4 text-center">Percentage</th>
-                          <th className="py-3 px-4 text-center">Status</th>
-                          <th className="py-3 px-4 text-center">Solutions</th>
-                          <th className="py-3 px-4 text-center">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-900 text-slate-655 dark:text-slate-355">
-                        {modalAttempts.map((attempt) => {
-                          const studentName = attempt.users?.full_name || 'Anonymous Student';
-                          const studentEmail = attempt.users?.email || 'N/A';
-                          const isPassed = attempt.is_passed;
-                          const formattedDate = formatSubmissionDate(attempt.submitted_at);
-                          
-                          return (
-                            <tr key={attempt.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/20 transition-all">
-                              <td className="py-3.5 px-4 font-bold text-slate-800 dark:text-slate-200">
-                                <div>
-                                  <span 
-                                    className="block text-xs cursor-pointer hover:text-indigo-650 hover:underline transition-colors"
-                                    onClick={() => handleViewStudentResponse(attempt)}
-                                    title="Click to view student response"
-                                  >
-                                    {studentName}
-                                  </span>
-                                  <span className="block text-[10px] text-slate-400 dark:text-slate-500 font-medium normal-case">{studentEmail}</span>
-                                </div>
-                              </td>
-                              <td className="py-3.5 px-4 font-semibold text-slate-600 dark:text-slate-400 font-mono text-[11px]">
-                                {formattedDate}
-                              </td>
-                              <td className="py-3.5 px-4 text-center font-bold font-mono">
-                                {attempt.marks_obtained} / {attempt.total_marks}
-                              </td>
-                              <td className="py-3.5 px-4 text-center font-bold font-mono">
-                                <span className={isPassed ? 'text-emerald-600 dark:text-emerald-450' : 'text-rose-600 dark:text-rose-450'}>
-                                  {Math.round(attempt.percentage)}%
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 text-center">
-                                <span className={`inline-block px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-center w-16
-                                  ${isPassed 
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-450 border border-emerald-100 dark:border-emerald-900/30' 
-                                    : 'bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-450 border border-rose-100 dark:border-rose-900/30'
-                                  }`}
-                                >
-                                  {isPassed ? 'Passed' : 'Failed'}
-                                </span>
-                              </td>
-                              <td className="py-3.5 px-4 text-center">
-                                {modalSolutionsMeta.solutions_released || modalSolutionsMeta.all_submitted ? (
-                                  <span
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/40"
-                                    title={modalSolutionsMeta.solutions_released ? 'Unlocked via global release' : 'Unlocked because all assigned students submitted'}
-                                  >
-                                    <Unlock className="w-3 h-3" />
-                                    Unlocked
-                                  </span>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    disabled={updatingStudentSolutionId === attempt.student_id}
-                                    onClick={() => handleToggleStudentSolutions(attempt)}
-                                    className={`inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border transition-all cursor-pointer disabled:opacity-50 ${
-                                      attempt.solutions_enabled
-                                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100'
-                                        : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-600'
-                                    }`}
-                                    title={attempt.solutions_enabled ? 'Click to lock solutions for this student' : 'Click to enable solutions for this student'}
-                                  >
-                                    {attempt.solutions_enabled ? (
-                                      <>
-                                        <Unlock className="w-3 h-3" />
-                                        {updatingStudentSolutionId === attempt.student_id ? '...' : 'Enabled'}
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Lock className="w-3 h-3" />
-                                        {updatingStudentSolutionId === attempt.student_id ? '...' : 'Enable'}
-                                      </>
-                                    )}
-                                  </button>
-                                )}
-                              </td>
-                              <td className="py-3.5 px-4 text-center">
-                                <button
-                                  type="button"
-                                  disabled={loadingResponseDetail}
-                                  onClick={() => handleViewStudentResponse(attempt)}
-                                  className="py-1 rounded-lg text-[10px] font-black uppercase border border-indigo-205 hover:bg-indigo-50 dark:border-indigo-900/30 dark:hover:bg-indigo-950/20 text-indigo-650 hover:text-indigo-700 dark:text-indigo-400 transition-all mr-1.5 cursor-pointer disabled:opacity-50"
-                                  style={{ width: '82px', height: '28px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                                >
-                                  Response
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={resettingAttemptId === attempt.id}
-                                  onClick={() => handleResetAttempt(attempt.id)}
-                                  className="py-1 rounded-lg text-[10px] font-black uppercase border border-rose-200 hover:bg-rose-50 dark:border-rose-900/30 dark:hover:bg-rose-950/20 text-rose-600 hover:text-rose-700 dark:text-rose-400 transition-all disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
-                                  style={{ width: '82px', height: '28px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}
-                                >
-                                  {resettingAttemptId === attempt.id ? '⏳...' : 'Reset'}
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-900 flex justify-end shrink-0 select-none">
-                <button
-                  type="button"
-                  onClick={() => { setShowAttemptsModal(false); setModalQuiz(null); setModalAttempts([]); }}
-                  className="py-2 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-555 hover:bg-slate-50 dark:hover:bg-slate-900 text-[11px] font-bold transition-all"
-                >
-                  Close Performance Panel
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ----------------------------------------------------
       // DIALOG COMPONENT: VIEW QUIZ QUESTIONS MODAL
       // ---------------------------------------------------- */}
       <AnimatePresence>
@@ -4161,215 +3744,6 @@ const AdminSubjectPage = () => {
                   className="py-2 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-555 hover:bg-slate-50 dark:hover:bg-slate-900 hover:text-slate-700 dark:hover:text-slate-100 text-[11px] font-bold transition-all cursor-pointer"
                 >
                   Close Preview
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* ----------------------------------------------------
-      // DIALOG COMPONENT: VIEW STUDENT QUIZ RESPONSE MODAL
-      // ---------------------------------------------------- */}
-      <AnimatePresence>
-        {(showResponseModal && selectedAttemptForResponse && viewingQuizForResponse) && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-900 shadow-2xl max-w-4xl w-full p-6 relative overflow-hidden text-slate-805 dark:text-slate-200 my-8 flex flex-col max-h-[85vh]"
-            >
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-500 to-indigo-500 animate-pulse" />
-              
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-900 shrink-0">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-indigo-50 dark:bg-slate-900 border border-indigo-105 dark:border-indigo-950/40 flex items-center justify-center font-bold text-xs text-indigo-650 dark:text-indigo-400 shadow-sm shrink-0">
-                    <ClipboardList className="w-5 h-5 text-indigo-600" />
-                  </div>
-                  <div>
-                    <h3 className="font-black text-slate-850 dark:text-slate-100 text-sm tracking-wide font-sans">
-                      Student Response: {selectedAttemptForResponse.users?.full_name || 'Anonymous Student'}
-                    </h3>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-0.5 font-sans">
-                      Quiz: {viewingQuizForResponse.title} • Score: {selectedAttemptForResponse.marks_obtained} / {selectedAttemptForResponse.total_marks} ({Math.round(selectedAttemptForResponse.percentage)}%)
-                    </p>
-                  </div>
-                </div>
-                <button 
-                  onClick={() => { setShowResponseModal(false); setSelectedAttemptForResponse(null); setViewingQuizForResponse(null); }}
-                  className="p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-350 transition-colors cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="flex-1 overflow-y-auto py-4 text-xs font-semibold">
-                <div className="space-y-6">
-                  {/* Attempt Summary Stats Card */}
-                  <div className="p-4 bg-slate-50 dark:bg-slate-900/40 rounded-2xl border border-slate-100 dark:border-slate-800/60 grid grid-cols-2 sm:grid-cols-4 gap-4 text-slate-600 dark:text-slate-300 font-bold select-none">
-                    <div>
-                      <span className="text-[9px] text-slate-400 uppercase tracking-wider block">Student Email</span>
-                      <span className="text-xs text-slate-800 dark:text-slate-100 block mt-0.5 truncate">{selectedAttemptForResponse.users?.email || 'N/A'}</span>
-                    </div>
-                    <div>
-                      <span className="text-[9px] text-slate-400 uppercase tracking-wider block">Submitted At</span>
-                      <span className="text-xs text-slate-800 dark:text-slate-100 block mt-0.5 font-mono">
-                        {formatSubmissionDate(selectedAttemptForResponse.submitted_at)}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-[9px] text-slate-400 uppercase tracking-wider block">Marks Obtained</span>
-                      <span className="text-xs text-slate-800 dark:text-slate-100 block mt-0.5 font-mono">{selectedAttemptForResponse.marks_obtained} / {selectedAttemptForResponse.total_marks} Marks</span>
-                    </div>
-                    <div>
-                      <span className="text-[9px] text-slate-400 uppercase tracking-wider block">Result Status</span>
-                      <span className={`inline-block px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-center mt-0.5
-                        ${selectedAttemptForResponse.is_passed 
-                          ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-450 border border-emerald-100 dark:border-emerald-900/30' 
-                          : 'bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-450 border border-rose-100 dark:border-rose-900/30'
-                        }`}
-                      >
-                        {selectedAttemptForResponse.is_passed ? 'Passed' : 'Failed'}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-4">
-                    {viewingQuizForResponse.questions.map((q, idx) => {
-                      // Find student response for this question
-                      const response = modalResponses.find(r => r.quiz_attempt_id === selectedAttemptForResponse.id && r.question_id === q.id);
-                      
-                      const isGradedCorrect = response ? response.is_correct : false;
-                      const marksAwarded = response ? response.marks_obtained : 0;
-                      
-                      // For Multiple Choice, identify selected options
-                      let selectedOptionIds = [];
-                      if (q.question_type === 'multiple_choice' && response) {
-                        if (response.selected_option_id) {
-                          selectedOptionIds.push(response.selected_option_id);
-                        } else if (response.text_response) {
-                          // Try to parse array from text_response (JSON list)
-                          try {
-                            const parsed = JSON.parse(response.text_response);
-                            if (Array.isArray(parsed)) {
-                              selectedOptionIds = parsed;
-                            }
-                          } catch (e) {
-                            // Non-array text response
-                          }
-                        }
-                      }
-
-                      return (
-                        <div 
-                          key={q.id || idx} 
-                          className={`p-5 rounded-2xl border transition-all
-                            ${response 
-                              ? isGradedCorrect 
-                                ? 'border-emerald-150 dark:border-emerald-950/40 bg-emerald-50/5 dark:bg-emerald-950/5' 
-                                : 'border-rose-150 dark:border-rose-955/40 bg-rose-50/5 dark:bg-rose-950/5'
-                              : 'border-slate-150 dark:border-slate-850/60 bg-slate-50/50 dark:bg-slate-900/20'
-                            }`}
-                        >
-                          <div className="flex items-start justify-between gap-4">
-                            <span className="inline-block px-2.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-655 dark:text-indigo-400 border border-indigo-150 dark:border-indigo-900/30 text-[9px] font-black uppercase tracking-wider font-sans">
-                              Question {idx + 1}
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
-                                Type: {q.question_type === 'multiple_choice' ? 'MCQ' : q.question_type === 'true_false' ? 'True/False' : 'Short Answer'}
-                              </span>
-                              <span className={`inline-block px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider
-                                ${response
-                                  ? isGradedCorrect
-                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20'
-                                    : 'bg-rose-500/10 text-rose-600 dark:text-rose-455 border border-rose-500/20'
-                                  : 'bg-slate-500/10 text-slate-500'
-                                }`}
-                              >
-                                {response ? `${marksAwarded} / ${q.marks || 1} Marks` : `Unanswered (0 / ${q.marks || 1})`}
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="text-slate-850 dark:text-slate-100 font-extrabold text-xs leading-snug mt-3 mb-4 select-text">
-                            <RichQuizContent content={q.question_text} />
-                          </div>
-
-                          {/* Render Options if MCQ */}
-                          {q.question_type === 'multiple_choice' && (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pl-1">
-                              {(q.quiz_options || q.options || []).map((opt, oIdx) => {
-                                const isCorrectOption = opt.is_correct;
-                                const isSelectedOption = selectedOptionIds.includes(opt.id);
-                                
-                                return (
-                                  <div 
-                                    key={opt.id || oIdx} 
-                                    className={`flex items-center justify-between p-3 rounded-xl border text-xs font-semibold select-text transition-all
-                                      ${isCorrectOption 
-                                        ? 'bg-emerald-50/40 dark:bg-emerald-955/10 border-emerald-350 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400' 
-                                        : isSelectedOption
-                                          ? 'bg-rose-50/40 dark:bg-rose-955/10 border-rose-350 dark:border-rose-900/40 text-rose-700 dark:text-rose-450'
-                                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-850 text-slate-700 dark:text-slate-300'
-                                      }`}
-                                  >
-                                    <div className="flex items-center gap-2">
-                                      <span className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0
-                                        ${isCorrectOption 
-                                          ? 'bg-emerald-500 text-white' 
-                                          : isSelectedOption
-                                            ? 'bg-rose-500 text-white'
-                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                                        }`}
-                                      >
-                                        {String.fromCharCode(65 + oIdx)}
-                                      </span>
-                                      <RichQuizContent content={opt.option_text} imageClassName="max-h-24" />
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {/* Render for True/False and Short Answer */}
-                          {q.question_type !== 'multiple_choice' && (
-                            <div className="space-y-2 mt-3">
-                              <div className="p-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-850 rounded-xl flex items-center justify-between text-xs">
-                                <span className="text-[10px] text-slate-450 dark:text-slate-500 font-bold uppercase tracking-wider">Student's Selection:</span>
-                                <strong className={`font-mono text-xs ${isGradedCorrect ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-455'}`}>
-                                  {response && response.text_response ? response.text_response : 'N/A (No Answer)'}
-                                </strong>
-                              </div>
-                              <div className="p-3 bg-emerald-50/40 dark:bg-emerald-955/10 border border-emerald-250 dark:border-emerald-900/40 rounded-xl flex items-center justify-between text-xs">
-                                <span className="text-[10px] text-emerald-755 dark:text-emerald-455 font-bold uppercase tracking-wider">Correct Answer:</span>
-                                <strong className="text-emerald-700 dark:text-emerald-400 font-mono text-xs">{q.correct_answer}</strong>
-                              </div>
-                            </div>
-                          )}
-
-                          {q.explanation && (
-                            <div className="mt-3 text-[11px] text-slate-600 dark:text-slate-300 font-semibold pl-1 leading-relaxed select-text">
-                              <strong className="block mb-1 text-slate-500 dark:text-slate-400">Explanation:</strong>
-                              <RichQuizContent content={q.explanation} />
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-900 flex justify-end shrink-0 select-none">
-                <button
-                  type="button"
-                  onClick={() => { setShowResponseModal(false); setSelectedAttemptForResponse(null); setViewingQuizForResponse(null); }}
-                  className="py-2 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-555 hover:bg-slate-50 dark:hover:bg-slate-900 hover:text-slate-700 dark:hover:text-slate-100 text-[11px] font-bold transition-all cursor-pointer"
-                >
-                  Close Response Panel
                 </button>
               </div>
             </motion.div>
