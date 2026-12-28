@@ -18,7 +18,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 
 const Settings = () => {
-  const { user } = useAuth();
+  const { user, setSubscriptionState } = useAuth();
   const { showAlert } = useDialog();
   const navigate = useNavigate();
 
@@ -70,12 +70,14 @@ const Settings = () => {
             reset_reason: res.data.reset_reason || null
           });
           setSubscriptionHistory(res.data.subscription_history || []);
-          localStorage.setItem('activePlan', res.data.active_plan || 'Free Trial');
-          localStorage.setItem('subscribedSubjects', JSON.stringify(res.data.subscribed_subjects || []));
+          setSubscriptionState(
+            res.data.subscribed_subjects || [],
+            res.data.active_plan || 'Free Trial'
+          );
         }
       })
       .catch(() => {});
-  }, [user?.role, user?.class, user?.academic_year]);
+  }, [user?.role, user?.class, user?.academic_year, setSubscriptionState]);
 
   const getThemeBtnColor = () => {
     switch (accentColor) {
