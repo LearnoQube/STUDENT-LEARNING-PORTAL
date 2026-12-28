@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { quizAPI } from '../services/api';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import StudentLayout from '../layouts/StudentLayout';
@@ -11,9 +11,11 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle,
+  CheckCircle2,
   XCircle,
   AlertTriangle,
-  Lock
+  Lock,
+  Loader2
 } from 'lucide-react';
 
 // Helper function to format seconds to readable format
@@ -54,12 +56,27 @@ const QuizPage = () => {
   const [result, setResult] = useState(null);
   const [responses, setResponses] = useState([]);
   const [timeLeft, setTimeLeft] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   // eslint-disable-next-line no-unused-vars
   const [attemptId, setAttemptId] = useState(null);
   const [startedAt] = useState(new Date().toISOString());
 
+  const scrollPageToTop = useCallback(() => {
+    document.querySelectorAll('[data-scroll-container="true"]').forEach((el) => {
+      el.scrollTop = 0;
+    });
+    window.scrollTo(0, 0);
+  }, []);
+
+  // Scroll back to top when switching questions or viewing submitted results
+  useEffect(() => {
+    scrollPageToTop();
+  }, [currentQuestionIdx, submitted, scrollPageToTop]);
+
   // Submit Quiz Callback
   const handleSubmitQuiz = useCallback(async () => {
+    if (submittingRef.current) return;
     try {
       if (!quiz || !quiz.questions) return;
       const token = localStorage.getItem('token');
@@ -67,6 +84,9 @@ const QuizPage = () => {
         alert('You must be logged in to submit the quiz. Please login and try again.');
         return;
       }
+      submittingRef.current = true;
+      setIsSubmitting(true);
+
       const answersArray = quiz.questions.map((q) => {
         const studentAnswer = answers[q.id];
         return {
@@ -90,6 +110,9 @@ const QuizPage = () => {
       console.error('Submit quiz error:', { status, serverMsg, error });
       const alertMsg = serverMsg || error.message || 'Failed to submit quiz';
       alert(`Failed to submit quiz: ${alertMsg}`);
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
     }
   }, [quiz, answers, id, startedAt]);
 
@@ -508,6 +531,13 @@ const QuizPage = () => {
     return `${mins}:${remains.toString().padStart(2, '0')}`;
   };
 
+  const isQuestionAnswered = (questionId) => {
+    const val = answers[questionId];
+    return Array.isArray(val) ? val.length > 0 : val !== undefined && val !== null && val !== '';
+  };
+
+  const answeredCount = quiz.questions.filter((q) => isQuestionAnswered(q.id)).length;
+
   return (
     <StudentLayout>
       {loginType !== 'quiz' && <GoBackButton to={backPath} replace={true} />}
@@ -521,16 +551,16 @@ const QuizPage = () => {
         showBackButton={false}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
 
         {/* Left Column: Core Question card (8 cols) */}
-        <div className="lg:col-span-8 space-y-6">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas flex flex-col justify-between min-h-[380px] relative overflow-hidden">
+        <div className="lg:col-span-8 min-w-0 space-y-6">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas flex flex-col justify-between min-h-[340px] sm:min-h-[380px] relative overflow-hidden min-w-0">
             <div className="absolute top-0 left-0 right-0 h-1.5 bg-indigo-600" />
 
             {/* Header info */}
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
                   Question {currentQuestionIdx + 1} of {quiz.questions.length}
                 </span>
@@ -614,48 +644,81 @@ const QuizPage = () => {
             </div>
 
             {/* Pagination buttons */}
-            <div className="flex items-center justify-between border-t border-slate-50 dark:border-slate-800 pt-4 shrink-0">
-              <button
-                onClick={() => setCurrentQuestionIdx(Math.max(0, currentQuestionIdx - 1))}
-                disabled={currentQuestionIdx === 0}
-                className="flex items-center gap-2 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-850 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 font-bold text-xs tracking-wide transition-smooth disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <ArrowLeft className="w-4 h-4 shrink-0" />
-                Previous
-              </button>
-
-              {isLastQuestion ? (
+            {isLastQuestion ? (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 border-t border-slate-100 dark:border-slate-800 pt-4 sm:pt-5 shrink-0 min-w-0">
                 <button
-                  onClick={handleSubmitQuiz}
-                  className="flex items-center gap-2 py-2.5 px-5 rounded-xl bg-gradient-to-r from-indigo-500 to-indigo-650 text-white font-bold text-xs tracking-wide shadow-md shadow-indigo-500/10 hover:shadow-lg hover:shadow-indigo-500/20 transition-smooth"
+                  type="button"
+                  onClick={() => setCurrentQuestionIdx(Math.max(0, currentQuestionIdx - 1))}
+                  disabled={currentQuestionIdx === 0 || isSubmitting}
+                  className="flex items-center justify-center gap-2 w-full sm:w-auto min-h-[44px] py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-850 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 font-bold text-xs tracking-wide whitespace-nowrap transition-smooth active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
                 >
-                  Submit Quiz Responses
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  Previous
                 </button>
-              ) : (
+
                 <button
-                  onClick={() => setCurrentQuestionIdx(currentQuestionIdx + 1)}
-                  className="flex items-center gap-2 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-850 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 font-bold text-xs tracking-wide transition-smooth"
+                  type="button"
+                  onClick={handleSubmitQuiz}
+                  disabled={isSubmitting}
+                  className="flex items-center justify-center gap-2 w-full sm:w-auto min-h-[46px] sm:min-h-[44px] py-3 sm:py-2.5 px-5 sm:px-6 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-extrabold text-sm sm:text-xs tracking-wide whitespace-nowrap shadow-lg shadow-emerald-500/25 hover:shadow-xl hover:shadow-emerald-500/30 transition-all active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed disabled:active:scale-100"
                 >
-                  Next Question
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                      Submitting...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      Submit Quiz
+                    </>
+                  )}
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-between gap-2.5 sm:gap-3 border-t border-slate-100 dark:border-slate-800 pt-4 sm:pt-5 shrink-0 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setCurrentQuestionIdx(Math.max(0, currentQuestionIdx - 1))}
+                  disabled={currentQuestionIdx === 0 || isSubmitting}
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 min-w-0 min-h-[44px] py-2.5 px-3 sm:px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950 hover:bg-slate-100 dark:hover:bg-slate-850 text-slate-700 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 font-bold text-xs tracking-wide whitespace-nowrap transition-smooth active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100"
+                >
+                  <ArrowLeft className="w-4 h-4 shrink-0" />
+                  <span className="sm:hidden">Prev</span>
+                  <span className="hidden sm:inline">Previous</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setCurrentQuestionIdx(currentQuestionIdx + 1)}
+                  className="flex items-center justify-center gap-1.5 sm:gap-2 min-w-0 min-h-[44px] py-2.5 px-3 sm:px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs tracking-wide whitespace-nowrap shadow-md shadow-indigo-600/20 hover:shadow-lg hover:shadow-indigo-600/30 transition-all active:scale-[0.98]"
+                >
+                  <span className="sm:hidden">Next</span>
+                  <span className="hidden sm:inline">Next Question</span>
                   <ArrowRight className="w-4 h-4 shrink-0" />
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
 
         {/* Right Column: Question Navigator Index (4 cols) */}
-        <div className="lg:col-span-4 space-y-6">
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas space-y-6">
-            <div>
-              <h3 className="font-black text-slate-800 dark:text-white text-sm tracking-tight font-sans">Question Navigator Matrix</h3>
-              <p className="text-[10px] font-bold text-slate-400 mt-0.5 uppercase tracking-wider">Index Tracker</p>
+        <div className="lg:col-span-4 min-w-0 space-y-6">
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas space-y-5 sm:space-y-6">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-black text-slate-800 dark:text-white text-sm tracking-tight font-sans">Question Navigator Matrix</h3>
+                <p className="text-[10px] font-bold text-slate-400 mt-0.5 uppercase tracking-wider">Index Tracker</p>
+              </div>
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50 text-[10px] font-extrabold text-indigo-600 dark:text-indigo-400 whitespace-nowrap shrink-0">
+                {answeredCount}/{quiz.questions.length} Done
+              </span>
             </div>
 
             {/* Dot grid */}
-            <div className="grid grid-cols-5 gap-3.5">
+            <div className="grid grid-cols-5 gap-3">
               {quiz.questions.map((q, idx) => {
-                const isAnswered = answers[q.id] !== undefined && answers[q.id] !== '';
+                const isAnswered = isQuestionAnswered(q.id);
                 const isCurrent = idx === currentQuestionIdx;
 
                 return (
