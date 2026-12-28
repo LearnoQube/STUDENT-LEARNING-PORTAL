@@ -8,6 +8,8 @@ const {
   generateOtp,
   createVerificationToken,
   verifyOtpToken,
+  createPasswordResetToken,
+  verifyPasswordResetToken,
   markVerificationTokenUsed
 } = require('../utils/emailVerification');
 
@@ -123,5 +125,33 @@ describe('emailVerification utility', () => {
     const afterLockout = verifyOtpToken({ verificationToken, email, otp: '654321' });
     expect(afterLockout.ok).toBe(false);
     expect(afterLockout.status).toBe(429);
+  });
+
+  test('verifyOtpToken enforces token purpose separation', () => {
+    const email = 'reset@example.com';
+    const { verificationToken } = createVerificationToken(email, '112233', 'password_reset');
+
+    expect(
+      verifyOtpToken({ verificationToken, email, otp: '112233', purpose: 'email_verification' }).ok
+    ).toBe(false);
+
+    expect(
+      verifyOtpToken({ verificationToken, email, otp: '112233', purpose: 'password_reset' }).ok
+    ).toBe(true);
+  });
+
+  test('verifyPasswordResetToken validates reset token and rejects mismatch and reuse', () => {
+    const email = 'reset@example.com';
+    const userId = 'user-123';
+    const { resetToken } = createPasswordResetToken(email, userId);
+
+    expect(verifyPasswordResetToken({ resetToken, email: 'other@example.com' }).ok).toBe(false);
+
+    const okResult = verifyPasswordResetToken({ resetToken, email: 'RESET@EXAMPLE.COM' });
+    expect(okResult.ok).toBe(true);
+    expect(okResult.userId).toBe(userId);
+
+    markVerificationTokenUsed(okResult.jti, okResult.expiresAt);
+    expect(verifyPasswordResetToken({ resetToken, email }).ok).toBe(false);
   });
 });

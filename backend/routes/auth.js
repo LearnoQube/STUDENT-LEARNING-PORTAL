@@ -4,7 +4,7 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 const { v4: uuidv4 } = require('uuid');
 const supabase = require('../utils/supabase');
-const { sendOtpEmail, sendWelcomeEmail } = require('../utils/email');
+const { sendOtpEmail, sendPasswordResetOtpEmail, sendWelcomeEmail } = require('../utils/email');
 const { createRegistrationNotification } = require('../utils/notificationHelper');
 const {
   normalizeEmail,
@@ -14,6 +14,8 @@ const {
   generateOtp,
   createVerificationToken,
   verifyOtpToken,
+  createPasswordResetToken,
+  verifyPasswordResetToken,
   markVerificationTokenUsed
 } = require('../utils/emailVerification');
 
@@ -33,6 +35,14 @@ const registerLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many registration attempts. Please wait a few minutes and try again.' }
+});
+
+const passwordResetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many password reset attempts. Please wait a few minutes and try again.' }
 });
 
 // Send Email Verification OTP
@@ -295,6 +305,173 @@ router.post('/login', async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Forgot Password - Step 1: Send OTP to registered email
+router.post('/forgot-password/send-otp', otpLimiter, async (req, res) => {
+  try {
+    const { email } = req.body;
+    const normalizedEmail = normalizeEmail(email);
+
+    if (!normalizedEmail) {
+      return res.status(400).json({ error: 'Email is required' });
+    }
+
+    if (!isValidEmailFormat(normalizedEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address' });
+    }
+
+    const { data: existingUsers, error: lookupError } = await supabase
+      .from('users')
+      .select('id, email, full_name')
+      .ilike('email', escapeIlike(normalizedEmail))
+      .limit(1);
+
+    if (lookupError) {
+      return res.status(500).json({ error: 'Unable to verify account right now' });
+    }
+
+    if (!existingUsers || existingUsers.length === 0) {
+      return res.status(404).json({ error: 'No account found with this email address' });
+    }
+
+    const user = existingUsers[0];
+    const otp = generateOtp();
+    const { verificationToken, expiresInSeconds } = createVerificationToken(normalizedEmail, otp, 'password_reset');
+    const { isTestMode } = await sendPasswordResetOtpEmail(normalizedEmail, otp, user.full_name || '');
+
+    res.json({
+      message: isTestMode
+        ? 'Password reset code generated. Check the backend console for the OTP or preview link.'
+        : 'Password reset code sent to your email address.',
+      email: normalizedEmail,
+      verificationToken,
+      expiresInSeconds,
+      isTestMode
+    });
+  } catch (err) {
+    console.error('Error in forgot-password/send-otp:', err);
+    res.status(500).json({ error: 'Failed to send password reset code. Please try again.' });
+  }
+});
+
+// Forgot Password - Step 2: Verify OTP and issue short-lived reset token
+router.post('/forgot-password/verify-otp', passwordResetLimiter, async (req, res) => {
+  try {
+    const { email, otp, verificationToken } = req.body;
+    const normalizedEmail = normalizeEmail(email);
+
+    if (!normalizedEmail || !otp || !verificationToken) {
+      return res.status(400).json({ error: 'Email, OTP code, and verification session are required' });
+    }
+
+    if (!isValidEmailFormat(normalizedEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address' });
+    }
+
+    const otpCheck = verifyOtpToken({
+      verificationToken,
+      email: normalizedEmail,
+      otp,
+      purpose: 'password_reset'
+    });
+
+    if (!otpCheck.ok) {
+      const payload = { error: otpCheck.error };
+      if (typeof otpCheck.attemptsRemaining === 'number') {
+        payload.attemptsRemaining = otpCheck.attemptsRemaining;
+      }
+      return res.status(otpCheck.status).json(payload);
+    }
+
+    const { data: existingUsers, error: lookupError } = await supabase
+      .from('users')
+      .select('id, email')
+      .ilike('email', escapeIlike(normalizedEmail))
+      .limit(1);
+
+    if (lookupError) {
+      return res.status(500).json({ error: 'Unable to verify account right now' });
+    }
+
+    if (!existingUsers || existingUsers.length === 0) {
+      return res.status(404).json({ error: 'No account found with this email address' });
+    }
+
+    // Consume OTP token so it cannot be reused
+    markVerificationTokenUsed(otpCheck.jti, otpCheck.expiresAt);
+
+    const { resetToken, expiresInSeconds } = createPasswordResetToken(normalizedEmail, existingUsers[0].id);
+
+    res.json({
+      message: 'Verification successful. Please enter your new password.',
+      email: normalizedEmail,
+      resetToken,
+      expiresInSeconds
+    });
+  } catch (err) {
+    console.error('Error in forgot-password/verify-otp:', err);
+    res.status(500).json({ error: 'Failed to verify OTP. Please try again.' });
+  }
+});
+
+// Forgot Password - Step 3: Set new password using verified reset token
+router.post('/forgot-password/reset', passwordResetLimiter, async (req, res) => {
+  try {
+    const { email, resetToken, newPassword } = req.body;
+    const normalizedEmail = normalizeEmail(email);
+
+    if (!normalizedEmail || !resetToken || !newPassword) {
+      return res.status(400).json({ error: 'Email, reset session, and new password are required' });
+    }
+
+    if (!isValidEmailFormat(normalizedEmail)) {
+      return res.status(400).json({ error: 'Please enter a valid email address' });
+    }
+
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters long' });
+    }
+
+    const tokenCheck = verifyPasswordResetToken({
+      resetToken,
+      email: normalizedEmail
+    });
+
+    if (!tokenCheck.ok) {
+      return res.status(tokenCheck.status).json({ error: tokenCheck.error });
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+    const { data: updatedUsers, error: updateError } = await supabase
+      .from('users')
+      .update({
+        password_hash: hashedPassword,
+        current_session_id: uuidv4(),
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', tokenCheck.userId)
+      .ilike('email', escapeIlike(normalizedEmail))
+      .select('id');
+
+    if (updateError) {
+      return res.status(500).json({ error: 'Failed to update password. Please try again.' });
+    }
+
+    if (!updatedUsers || updatedUsers.length === 0) {
+      return res.status(404).json({ error: 'Account not found' });
+    }
+
+    // Consume reset token so it cannot be reused
+    markVerificationTokenUsed(tokenCheck.jti, tokenCheck.expiresAt);
+
+    res.json({
+      message: 'Password reset successfully. You can now log in with your new password.'
+    });
+  } catch (err) {
+    console.error('Error in forgot-password/reset:', err);
+    res.status(500).json({ error: 'Failed to reset password. Please try again.' });
   }
 });
 

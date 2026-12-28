@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import '../styles/Auth.css';
 import '../styles/LandingPage.css';
 import LearnoQubeLogo from '../components/LearnoQubeLogo';
@@ -122,6 +122,9 @@ const Login = () => {
               required
               disabled={loading}
             />
+            <div className="forgot-password-row">
+              <Link to="/forgot-password">Forgot password?</Link>
+            </div>
           </div>
           <button type="submit" disabled={loading}>
             {loading ? 'Logging in...' : 'Login'}
