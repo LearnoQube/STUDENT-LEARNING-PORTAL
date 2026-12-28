@@ -282,7 +282,6 @@ router.get('/admin', authenticateToken, authorizeRole(['admin']), async (req, re
     const { data, error } = await supabase
       .from('study_materials')
       .select('*')
-      .eq('uploaded_by', req.user.id)
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -479,7 +478,6 @@ router.put('/:id', authenticateToken, authorizeRole(['admin']), async (req, res)
       .from('study_materials')
       .update(updatePayload)
       .eq('id', req.params.id)
-      .eq('uploaded_by', req.user.id)
       .select();
 
     if (error) {
@@ -492,7 +490,7 @@ router.put('/:id', authenticateToken, authorizeRole(['admin']), async (req, res)
     }
 
     if (data.length === 0) {
-      return res.status(403).json({ error: 'Unauthorized to update this material' });
+      return res.status(404).json({ error: 'Material not found' });
     }
 
     res.json({
@@ -510,8 +508,7 @@ router.delete('/:id', authenticateToken, authorizeRole(['admin']), async (req, r
     const { error } = await supabase
       .from('study_materials')
       .delete()
-      .eq('id', req.params.id)
-      .eq('uploaded_by', req.user.id);
+      .eq('id', req.params.id);
 
     if (error) {
       return res.status(400).json({ error: error.message });

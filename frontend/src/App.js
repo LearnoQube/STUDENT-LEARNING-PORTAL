@@ -29,6 +29,8 @@ import UserSettings from './pages/UserSettings';
 import VideoUpload from './pages/VideoUpload';
 import MaterialUpload from './pages/MaterialUpload';
 import QuizCreate from './pages/QuizCreate';
+import AdminQuizPerformance from './pages/AdminQuizPerformance';
+import AdminStudentResponse from './pages/AdminStudentResponse';
 import Navigation from './components/Navigation';
 import Footer from './components/Footer';
 import AIMascot from './components/AIMascot';
@@ -127,6 +129,8 @@ function AppContent() {
           <Route path="/admin/subject/:subjectName/videos/upload" element={<ProtectedRoute component={<VideoUpload />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/materials/upload" element={<ProtectedRoute component={<MaterialUpload />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/quizzes/create" element={<ProtectedRoute component={<QuizCreate />} requiredRole="admin" />} />
+          <Route path="/admin/subject/:subjectName/quizzes/:quizId/performance" element={<ProtectedRoute component={<AdminQuizPerformance />} requiredRole="admin" />} />
+          <Route path="/admin/subject/:subjectName/quizzes/:quizId/responses/:attemptId" element={<ProtectedRoute component={<AdminStudentResponse />} requiredRole="admin" />} />
           <Route path="/admin/settings" element={<ProtectedRoute component={<UserSettings />} requiredRole="admin" />} />
           
           {/* Student Routes */}

@@ -1454,13 +1454,12 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
   }
 });
 
-// Admin: Get all quizzes created by this admin (published and unpublished)
+// Admin: Get all quizzes (published and unpublished)
 router.get('/admin/all-quizzes', authenticateToken, authorizeRole(['admin']), async (req, res) => {
   try {
     const { data, error } = await supabase
       .from('quizzes')
       .select('*')
-      .eq('created_by', req.user.id)
       .order('created_at', { ascending: false });
 
     if (error) {
@@ -1478,20 +1477,15 @@ router.delete('/:id', authenticateToken, authorizeRole(['admin']), async (req, r
   try {
     const quizId = req.params.id;
 
-    // Verify quiz exists and belongs to this admin or is created by admin
+    // Verify quiz exists
     const { data: quizData, error: quizError } = await supabase
       .from('quizzes')
-      .select('id, created_by, title')
+      .select('id, title')
       .eq('id', quizId)
       .single();
 
     if (quizError || !quizData) {
       return res.status(404).json({ error: 'Quiz not found' });
-    }
-
-    // Verify admin is the creator of the quiz
-    if (quizData.created_by !== req.user.id) {
-      return res.status(403).json({ error: 'You are not authorized to delete this quiz' });
     }
 
     // To prevent PostgreSQL foreign key constraint errors, we manually delete all related records in order:
