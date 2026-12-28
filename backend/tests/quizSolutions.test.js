@@ -193,4 +193,68 @@ describe('quizSolutions helper', () => {
     expect(unlockedQs[0].explanation).toBe('Two plus two equals four.');
     expect(unlockedQs[0].quiz_options[1].is_correct).toBe(true);
   });
+
+  test('preserves is_multiple_select flag when solutions are locked without leaking answer key', () => {
+    const questions = [
+      {
+        id: 'qq-multi',
+        question_type: 'multiple_choice',
+        question_text: 'Select prime numbers',
+        correct_answer: 'A, C',
+        explanation: '2 and 5 are prime.',
+        quiz_options: [
+          { id: 'o1', option_text: '2', is_correct: true },
+          { id: 'o2', option_text: '4', is_correct: false },
+          { id: 'o3', option_text: '5', is_correct: true }
+        ]
+      },
+      {
+        id: 'qq-single',
+        question_type: 'multiple_choice',
+        question_text: '2+2?',
+        correct_answer: 'B',
+        quiz_options: [
+          { id: 'o4', option_text: '3', is_correct: false },
+          { id: 'o5', option_text: '4', is_correct: true }
+        ]
+      },
+      {
+        id: 'qq-legacy',
+        question_type: 'multiple_choice',
+        question_text: 'Select vowels',
+        options: [
+          { id: 'o6', option_text: 'A', is_correct: true },
+          { id: 'o7', option_text: 'B', is_correct: false },
+          { id: 'o8', option_text: 'E', is_correct: true }
+        ]
+      },
+      {
+        id: 'qq-short',
+        question_type: 'short_answer',
+        question_text: 'Capital of France?',
+        correct_answer: 'Paris'
+      }
+    ];
+
+    const lockedQs = sanitizeQuestionsForStudent(questions, false);
+
+    expect(lockedQs[0].is_multiple_select).toBe(true);
+    expect(lockedQs[0].correct_answer).toBeUndefined();
+    expect(lockedQs[0].explanation).toBeUndefined();
+    lockedQs[0].quiz_options.forEach((opt) => {
+      expect(opt.is_correct).toBeUndefined();
+    });
+
+    expect(lockedQs[1].is_multiple_select).toBe(false);
+    lockedQs[1].quiz_options.forEach((opt) => {
+      expect(opt.is_correct).toBeUndefined();
+    });
+
+    expect(lockedQs[2].is_multiple_select).toBe(true);
+    lockedQs[2].options.forEach((opt) => {
+      expect(opt.is_correct).toBeUndefined();
+    });
+
+    expect(lockedQs[3].is_multiple_select).toBeUndefined();
+  });
 });

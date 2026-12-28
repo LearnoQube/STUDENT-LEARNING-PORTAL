@@ -181,6 +181,15 @@ function sanitizeQuestionsForStudent(questions, canViewSolutions) {
       ...rest
     } = q;
 
+    const sourceOptions = Array.isArray(quiz_options)
+      ? quiz_options
+      : Array.isArray(options)
+        ? options
+        : [];
+    const isMultipleChoice = !q.question_type || q.question_type === 'multiple_choice';
+    const isMultipleSelect =
+      isMultipleChoice && sourceOptions.filter((o) => Boolean(o && o.is_correct)).length > 1;
+
     const sanitizedOptions = Array.isArray(quiz_options)
       ? quiz_options.map(({ is_correct, ...optRest }) => optRest)
       : undefined;
@@ -191,6 +200,7 @@ function sanitizeQuestionsForStudent(questions, canViewSolutions) {
 
     return {
       ...rest,
+      ...(isMultipleChoice ? { is_multiple_select: isMultipleSelect } : {}),
       ...(sanitizedOptions !== undefined ? { quiz_options: sanitizedOptions } : {}),
       ...(sanitizedLegacyOptions !== undefined ? { options: sanitizedLegacyOptions } : {})
     };
