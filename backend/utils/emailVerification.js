@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
 
 const OTP_EXPIRY_SECONDS = 10 * 60; // 10 minutes
+const RESET_TOKEN_EXPIRY_SECONDS = 10 * 60; // 10 minutes
 const MAX_OTP_ATTEMPTS = 5;
 const DNS_TIMEOUT_MS = 4000;
 const EMAIL_REGEX = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$/;
@@ -96,7 +97,7 @@ const hashOtp = (email, otp, jti) => {
     .digest('hex');
 };
 
-const createVerificationToken = (email, otp) => {
+const createVerificationToken = (email, otp, purpose = 'email_verification') => {
   const normalized = normalizeEmail(email);
   const jti = uuidv4();
   const otpHash = hashOtp(normalized, otp, jti);
@@ -106,7 +107,7 @@ const createVerificationToken = (email, otp) => {
       jti,
       email: normalized,
       otpHash,
-      purpose: 'email_verification'
+      purpose
     },
     process.env.JWT_SECRET,
     { expiresIn: OTP_EXPIRY_SECONDS }
@@ -126,7 +127,7 @@ const createVerificationToken = (email, otp) => {
   };
 };
 
-const verifyOtpToken = ({ verificationToken, email, otp }) => {
+const verifyOtpToken = ({ verificationToken, email, otp, purpose = 'email_verification' }) => {
   pruneExpiredTokenState();
 
   const normalizedEmail = normalizeEmail(email);
@@ -158,7 +159,7 @@ const verifyOtpToken = ({ verificationToken, email, otp }) => {
     };
   }
 
-  if (decoded.purpose !== 'email_verification' || !decoded.jti || !decoded.otpHash) {
+  if (decoded.purpose !== purpose || !decoded.jti || !decoded.otpHash) {
     return {
       ok: false,
       status: 400,
@@ -228,8 +229,98 @@ const markVerificationTokenUsed = (jti, expiresAt = Date.now() + OTP_EXPIRY_SECO
   });
 };
 
+const createPasswordResetToken = (email, userId) => {
+  const normalized = normalizeEmail(email);
+  const jti = uuidv4();
+
+  const resetToken = jwt.sign(
+    {
+      jti,
+      userId,
+      email: normalized,
+      purpose: 'password_reset_confirmed'
+    },
+    process.env.JWT_SECRET,
+    { expiresIn: RESET_TOKEN_EXPIRY_SECONDS }
+  );
+
+  pruneExpiredTokenState();
+  tokenState.set(jti, {
+    attempts: 0,
+    used: false,
+    expiresAt: Date.now() + RESET_TOKEN_EXPIRY_SECONDS * 1000
+  });
+
+  return {
+    resetToken,
+    jti,
+    expiresInSeconds: RESET_TOKEN_EXPIRY_SECONDS
+  };
+};
+
+const verifyPasswordResetToken = ({ resetToken, email }) => {
+  pruneExpiredTokenState();
+
+  const normalizedEmail = normalizeEmail(email);
+  if (!resetToken) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Password reset session is missing. Please restart the process.'
+    };
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(resetToken, process.env.JWT_SECRET);
+  } catch (err) {
+    if (err.name === 'TokenExpiredError') {
+      return {
+        ok: false,
+        status: 400,
+        error: 'Password reset session has expired. Please request a new OTP.'
+      };
+    }
+    return {
+      ok: false,
+      status: 400,
+      error: 'Invalid password reset session. Please request a new OTP.'
+    };
+  }
+
+  if (decoded.purpose !== 'password_reset_confirmed' || !decoded.jti || !decoded.userId) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Invalid password reset session. Please request a new OTP.'
+    };
+  }
+
+  if (decoded.email !== normalizedEmail) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Email address does not match the password reset session.'
+    };
+  }
+
+  const expiresAt = decoded.exp ? decoded.exp * 1000 : Date.now() + RESET_TOKEN_EXPIRY_SECONDS * 1000;
+  const state = tokenState.get(decoded.jti) || { attempts: 0, used: false, expiresAt };
+
+  if (state.used) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'This password reset link has already been used. Please request a new OTP.'
+    };
+  }
+
+  return { ok: true, jti: decoded.jti, userId: decoded.userId, expiresAt };
+};
+
 module.exports = {
   OTP_EXPIRY_SECONDS,
+  RESET_TOKEN_EXPIRY_SECONDS,
   MAX_OTP_ATTEMPTS,
   normalizeEmail,
   isValidEmailFormat,
@@ -239,5 +330,7 @@ module.exports = {
   hashOtp,
   createVerificationToken,
   verifyOtpToken,
+  createPasswordResetToken,
+  verifyPasswordResetToken,
   markVerificationTokenUsed
 };

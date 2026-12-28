@@ -464,4 +464,68 @@ const sendWelcomeEmail = async (toEmail, fullName) => {
   }
 };
 
-module.exports = { sendOtpEmail, sendWelcomeEmail };
+/**
+ * Sends a 6-digit password reset OTP to an existing user.
+ *
+ * @param {string} toEmail - User's normalized email address
+ * @param {string} otp - 6-digit reset verification code
+ * @param {string} fullName - Optional user's full name
+ */
+const sendPasswordResetOtpEmail = async (toEmail, otp, fullName = '') => {
+  try {
+    const safeName = escapeHtml(fullName.trim() || 'User');
+    const safeEmail = escapeHtml(toEmail);
+    const safeOtp = escapeHtml(otp);
+
+    const resetHtml = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1.0">
+      <title>Reset your password - LearnoQube</title>
+    </head>
+    <body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+      <div style="max-width:560px;margin:40px auto;background-color:#ffffff;border-radius:24px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 10px 30px rgba(0,0,0,0.04);">
+        <div style="background:linear-gradient(135deg,#4f46e5 0%,#7c3aed 100%);padding:36px 32px;text-align:center;">
+          <div style="font-size:26px;font-weight:800;color:#ffffff;letter-spacing:-0.5px;">LearnoQube</div>
+          <span style="display:block;font-size:11px;font-weight:700;color:rgba(255,255,255,0.75);text-transform:uppercase;letter-spacing:2px;margin-top:6px;">Password Reset</span>
+        </div>
+        <div style="padding:40px 32px;color:#0f172a;">
+          <h1 style="font-size:22px;font-weight:800;margin:0 0 12px 0;">Reset your password</h1>
+          <p style="font-size:15px;line-height:1.6;color:#475569;margin:0 0 24px 0;">
+            Hi ${safeName}, we received a request to reset your LearnoQube account password. Use the 6-digit code below to continue:
+          </p>
+          <div style="background-color:#f1f5f9;border:1px dashed #6366f1;border-radius:16px;padding:24px;text-align:center;margin:0 0 24px 0;">
+            <span style="font-size:36px;font-weight:800;letter-spacing:10px;color:#4f46e5;font-family:'Courier New',monospace;">${safeOtp}</span>
+          </div>
+          <p style="font-size:13px;line-height:1.6;color:#64748b;margin:0;">
+            This code expires in <strong>10 minutes</strong>. Do not share it with anyone.<br>
+            If you did not request a password reset, you can safely ignore this email and your password will remain unchanged.
+          </p>
+        </div>
+        <div style="background-color:#f8fafc;padding:24px 32px;text-align:center;border-top:1px solid #f1f5f9;">
+          <p style="font-size:12px;color:#94a3b8;margin:0;">
+            Sent to <span style="color:#64748b;font-weight:600;">${safeEmail}</span> for LearnoQube password recovery.
+          </p>
+        </div>
+      </div>
+    </body>
+    </html>
+    `;
+
+    return await sendEmailMessage({
+      to: toEmail,
+      subject: `${safeOtp} is your LearnoQube password reset code`,
+      text: `Hi ${fullName.trim() || 'User'},\n\nYour LearnoQube 6-digit password reset code is: ${otp}\n\nThis code expires in 10 minutes. Do not share it with anyone.\nIf you did not request a password reset, you can safely ignore this email.`,
+      html: resetHtml,
+      label: 'Password reset OTP email',
+      devOtp: otp,
+    });
+  } catch (err) {
+    console.error('❌ Failed to dispatch password reset OTP email:', err);
+    throw err;
+  }
+};
+
+module.exports = { sendOtpEmail, sendPasswordResetOtpEmail, sendWelcomeEmail };

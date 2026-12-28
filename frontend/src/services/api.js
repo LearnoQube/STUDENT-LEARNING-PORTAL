@@ -35,8 +35,9 @@ API.interceptors.response.use(
       const isLoginRequest = error.config && error.config.url && error.config.url.endsWith('/auth/login');
       const isRegisterRequest = error.config && error.config.url && error.config.url.endsWith('/auth/register');
       const isSendOtpRequest = error.config && error.config.url && error.config.url.endsWith('/auth/send-otp');
+      const isForgotPasswordRequest = error.config && error.config.url && error.config.url.includes('/auth/forgot-password/');
 
-      if (!isLoginRequest && !isRegisterRequest && !isSendOtpRequest) {
+      if (!isLoginRequest && !isRegisterRequest && !isSendOtpRequest && !isForgotPasswordRequest) {
         localStorage.removeItem('token');
         localStorage.removeItem('subscribedSubjects');
         localStorage.removeItem('activePlan');
@@ -60,6 +61,9 @@ export const authAPI = {
   sendOtp: (data) => API.post('/auth/send-otp', data),
   register: (userData) => API.post('/auth/register', userData),
   login: (credentials) => API.post('/auth/login', credentials),
+  sendPasswordResetOtp: (data) => API.post('/auth/forgot-password/send-otp', data),
+  verifyPasswordResetOtp: (data) => API.post('/auth/forgot-password/verify-otp', data),
+  resetPassword: (data) => API.post('/auth/forgot-password/reset', data),
   getProfile: () => API.get('/auth/profile'),
   getUsers: () => API.get('/auth/users'),
   updateUserRole: (id, role) => API.put(`/auth/users/${id}/role`, { role })

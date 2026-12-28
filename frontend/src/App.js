@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import Login from './pages/Login';
 import Register from './pages/Register';
+import ForgotPassword from './pages/ForgotPassword';
 import LandingPage from './pages/LandingPage';
 import ServicesPage from './pages/ServicesPage';
 import AdminDashboard from './pages/AdminDashboard';
@@ -106,6 +107,7 @@ function AppContent() {
           <Route path="/quizzes" element={<PublicQuizzes />} />
           <Route path="/login" element={isAuthenticated ? <Navigate to={`/${user?.role}/dashboard`} /> : <Login />} />
           <Route path="/register" element={isAuthenticated ? <Navigate to={`/${user?.role}/dashboard`} /> : <Register />} />
+          <Route path="/forgot-password" element={isAuthenticated ? <Navigate to={`/${user?.role}/dashboard`} /> : <ForgotPassword />} />
           
           {/* Admin Routes */}
           <Route path="/admin/dashboard" element={<ProtectedRoute component={<AdminDashboard />} requiredRole="admin" />} />
