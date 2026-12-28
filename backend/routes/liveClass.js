@@ -90,8 +90,6 @@ router.get('/', authenticateToken, async (req, res) => {
 
     if (req.user?.role === 'student') {
       query = query.eq('is_published', true);
-    } else if (req.user?.role === 'admin') {
-      query = query.eq('uploaded_by', req.user.id);
     }
 
     const { data, error } = await query;
@@ -298,7 +296,6 @@ router.put('/:id', authenticateToken, authorizeRole(['admin']), async (req, res)
       .update(updatePayload)
       .eq('id', req.params.id)
       .eq('video_type', 'live')
-      .eq('uploaded_by', req.user.id)
       .select();
 
     if (error && isMissingVisibilityColumnError(error)) {
@@ -308,7 +305,6 @@ router.put('/:id', authenticateToken, authorizeRole(['admin']), async (req, res)
         .update(fallbackPayload)
         .eq('id', req.params.id)
         .eq('video_type', 'live')
-        .eq('uploaded_by', req.user.id)
         .select());
     }
 
@@ -317,7 +313,7 @@ router.put('/:id', authenticateToken, authorizeRole(['admin']), async (req, res)
     }
 
     if (!data || data.length === 0) {
-      return res.status(404).json({ error: 'Live class not found or unauthorized.' });
+      return res.status(404).json({ error: 'Live class not found.' });
     }
 
     return res.json({
@@ -337,7 +333,6 @@ router.delete('/:id', authenticateToken, authorizeRole(['admin']), async (req, r
       .delete()
       .eq('id', req.params.id)
       .eq('video_type', 'live')
-      .eq('uploaded_by', req.user.id)
       .select('id');
 
     if (error) {
@@ -345,7 +340,7 @@ router.delete('/:id', authenticateToken, authorizeRole(['admin']), async (req, r
     }
 
     if (!data || data.length === 0) {
-      return res.status(404).json({ error: 'Live class not found or unauthorized.' });
+      return res.status(404).json({ error: 'Live class not found.' });
     }
 
     return res.json({ message: 'Live class deleted successfully' });
