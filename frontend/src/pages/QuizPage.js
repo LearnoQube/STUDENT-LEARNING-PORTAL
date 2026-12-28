@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { quizAPI } from '../services/api';
+import { useDialog } from '../context/DialogContext';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import StudentLayout from '../layouts/StudentLayout';
 import PageHeader from '../components/layout/PageHeader';
@@ -38,6 +39,7 @@ const formatTimeTaken = (seconds) => {
 
 const QuizPage = () => {
   const { id } = useParams();
+  const { showAlert } = useDialog();
   const navigate = useNavigate();
   const location = useLocation();
   const loginType = localStorage.getItem('loginType');
@@ -86,7 +88,7 @@ const QuizPage = () => {
       if (!quiz || !quiz.questions) return;
       const token = localStorage.getItem('token');
       if (!token) {
-        alert('You must be logged in to submit the quiz. Please login and try again.');
+        showAlert('You must be logged in to submit the quiz. Please login and try again.', 'error');
         return;
       }
       submittingRef.current = true;
@@ -131,12 +133,12 @@ const QuizPage = () => {
       const serverMsg = error?.response?.data?.error || error?.response?.data?.message;
       console.error('Submit quiz error:', { status, serverMsg, error });
       const alertMsg = serverMsg || error.message || 'Failed to submit quiz';
-      alert(`Failed to submit quiz: ${alertMsg}`);
+      showAlert(`Failed to submit quiz: ${alertMsg}`, 'error');
     } finally {
       submittingRef.current = false;
       setIsSubmitting(false);
     }
-  }, [quiz, answers, id, startedAt]);
+  }, [quiz, answers, id, startedAt, showAlert]);
 
   // Fetch Quiz & Attempts
   useEffect(() => {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useDialog } from '../context/DialogContext';
 import AdminLayout from '../layouts/AdminLayout';
 import { analyticsAPI, userAPI, videoAPI, liveClassAPI, getApiUrl } from '../services/api';
 import { 
@@ -30,7 +31,11 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomSelect from '../components/dashboard/CustomSelect';
-import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
+import MultiClassSelect, {
+  formatClassSelection,
+  STANDARD_CLASS_OPTIONS,
+  toClassArray
+} from '../components/dashboard/MultiClassSelect';
 import RichQuizContent from '../components/RichQuizContent';
 import PlaylistImportPanel from '../components/video/PlaylistImportPanel';
 import SubjectLiveClassPanel from '../components/dashboard/SubjectLiveClassPanel';
@@ -113,11 +118,51 @@ const COLORS = {
   slateDark: '#1e293b'
 };
 
+const getItemClassBuckets = (itemClass) => {
+  const arr = toClassArray(itemClass, STANDARD_CLASS_OPTIONS);
+  if (arr.length === 0) return ['All Classes'];
+  return arr;
+};
+
+const matchesClassBucket = (itemClass, targetClass) => {
+  return getItemClassBuckets(itemClass).includes(targetClass);
+};
+
+const getClassTabOptions = (items) => {
+  const extra = [];
+  const seen = new Set([...STANDARD_CLASS_OPTIONS, 'All Classes'].map((c) => c.toLowerCase()));
+  (items || []).forEach((item) => {
+    getItemClassBuckets(item.class).forEach((cls) => {
+      const key = cls.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        extra.push(cls);
+      }
+    });
+  });
+  extra.sort((a, b) => a.localeCompare(b));
+  return [...STANDARD_CLASS_OPTIONS, ...extra, 'All Classes'];
+};
+
+const countItemsByClass = (items, classOptions) => {
+  const counts = {};
+  classOptions.forEach((cls) => {
+    counts[cls] = 0;
+  });
+  (items || []).forEach((item) => {
+    getItemClassBuckets(item.class).forEach((cls) => {
+      counts[cls] = (counts[cls] || 0) + 1;
+    });
+  });
+  return counts;
+};
+
 const AdminSubjectPage = () => {
   const { subjectName } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
+  const { showAlert, showConfirm } = useDialog();
 
   // Reactive Theme Accent state
   const [themeAccent, setThemeAccent] = useState(() => localStorage.getItem('admin_theme_accent') || 'purple');
@@ -178,12 +223,33 @@ const AdminSubjectPage = () => {
   const [activeTab, setActiveTab] = useState(
     ['inventory', 'videos', 'quizzes', 'materials', 'live'].includes(initialTabParam) ? initialTabParam : 'inventory'
   );
+  const [selectedClass, setSelectedClass] = useState(() => searchParams.get('class') || 'Class 6');
+  const hasInitializedClassRef = React.useRef(Boolean(searchParams.get('class')));
+
   useEffect(() => {
     const tabParam = searchParams.get('tab');
     if (['inventory', 'videos', 'quizzes', 'materials', 'live'].includes(tabParam)) {
       setActiveTab(tabParam);
     }
+    const classParam = searchParams.get('class');
+    if (classParam) {
+      hasInitializedClassRef.current = true;
+      setSelectedClass(classParam);
+    }
   }, [searchParams]);
+
+  const handleSelectMainTab = (tabId) => {
+    setActiveTab(tabId);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', tabId);
+    if (tabId !== 'videos') {
+      nextParams.delete('playlist');
+    }
+    if (['videos', 'quizzes', 'materials'].includes(tabId)) {
+      nextParams.set('class', selectedClass);
+    }
+    setSearchParams(nextParams, { replace: true, state: { preserveScroll: true } });
+  };
   const [searchQuery, setSearchQuery] = useState('');
 
   // Table local filters
@@ -243,10 +309,13 @@ const AdminSubjectPage = () => {
 
   const handlePlayVideo = (video) => {
     if (!video?.id) return;
-    const backTo =
-      selectedPlaylist && selectedPlaylist !== 'All'
-        ? `/admin/subject/${(subjectName || '').toLowerCase()}?tab=videos&playlist=${encodeURIComponent(selectedPlaylist)}`
-        : `/admin/subject/${(subjectName || '').toLowerCase()}?tab=videos`;
+    const backToParams = new URLSearchParams();
+    backToParams.set('tab', 'videos');
+    backToParams.set('class', selectedClass);
+    if (selectedPlaylist && selectedPlaylist !== 'All') {
+      backToParams.set('playlist', selectedPlaylist);
+    }
+    const backTo = `/admin/subject/${(subjectName || '').toLowerCase()}?${backToParams.toString()}`;
     navigate(`/admin/videos/${video.id}`, {
       state: {
         backTo
@@ -308,13 +377,32 @@ const AdminSubjectPage = () => {
     setSelectedPlaylist(playlistId);
     setVideoPage(1);
     const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', 'videos');
+    nextParams.set('class', selectedClass);
     if (playlistId && playlistId !== 'All') {
-      nextParams.set('tab', 'videos');
       nextParams.set('playlist', playlistId);
     } else {
       nextParams.delete('playlist');
     }
     setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleSelectClass = (cls) => {
+    hasInitializedClassRef.current = true;
+    setSelectedClass(cls);
+    setVideoPage(1);
+    setQuizPage(1);
+    setMaterialPage(1);
+    setSelectedVideoIds([]);
+    setSelectedPlaylist('All');
+    if (STANDARD_CLASS_OPTIONS.includes(cls) || cls === 'All Classes') {
+      setVideoClasses([cls]);
+      setMaterialClasses([cls]);
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('class', cls);
+    nextParams.delete('playlist');
+    setSearchParams(nextParams, { replace: true, state: { preserveScroll: true } });
   };
 
   // Material Table local filter states
@@ -386,7 +474,14 @@ const AdminSubjectPage = () => {
   };
 
   const handleDeleteQuiz = async (quizId) => {
-    if (!window.confirm('Are you sure you want to delete this quiz? This action cannot be undone.')) {
+    const confirmed = await showConfirm({
+      title: 'Delete Quiz?',
+      message: 'Are you sure you want to delete this quiz? This action cannot be undone.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     try {
@@ -399,10 +494,10 @@ const AdminSubjectPage = () => {
       if (!response.ok) {
         throw new Error('Failed to delete quiz');
       }
-      alert('Quiz deleted successfully');
+      showAlert('Quiz deleted successfully', 'success');
       loadRealQuizzes(); // Refresh the list
     } catch (error) {
-      alert('Error deleting quiz: ' + error.message);
+      showAlert('Error deleting quiz: ' + error.message, 'error');
     }
   };
 
@@ -420,7 +515,7 @@ const AdminSubjectPage = () => {
       const data = await response.json();
       setViewingQuizQuestions(data);
     } catch (error) {
-      alert('Error loading quiz details: ' + error.message);
+      showAlert('Error loading quiz details: ' + error.message, 'error');
     } finally {
       setLoadingQuestions(false);
     }
@@ -481,7 +576,7 @@ const AdminSubjectPage = () => {
       setSelectedAttemptForResponse(attempt);
       setShowResponseModal(true);
     } catch (e) {
-      alert("Error loading response details: " + e.message);
+      showAlert('Error loading response details: ' + e.message, 'error');
     } finally {
       setLoadingResponseDetail(false);
     }
@@ -513,7 +608,7 @@ const AdminSubjectPage = () => {
       }));
       loadRealQuizzes();
     } catch (err) {
-      alert('Error updating solutions release: ' + err.message);
+      showAlert('Error updating solutions release: ' + err.message, 'error');
     } finally {
       setUpdatingSolutionRelease(false);
     }
@@ -544,14 +639,21 @@ const AdminSubjectPage = () => {
         )
       );
     } catch (err) {
-      alert('Error updating student solution access: ' + err.message);
+      showAlert('Error updating student solution access: ' + err.message, 'error');
     } finally {
       setUpdatingStudentSolutionId(null);
     }
   };
 
   const handleResetAttempt = async (attemptId) => {
-    if (!window.confirm('Are you sure you want to reset this student\'s attempt? This will permanently delete their score and answers, allowing them to retake the quiz.')) {
+    const confirmed = await showConfirm({
+      title: 'Reset Student Attempt?',
+      message: "Are you sure you want to reset this student's attempt? This will permanently delete their score and answers, allowing them to retake the quiz.",
+      confirmText: 'Yes, Reset',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     setResettingAttemptId(attemptId);
@@ -563,7 +665,7 @@ const AdminSubjectPage = () => {
         }
       });
       if (response.ok) {
-        alert('Student attempt reset successfully.');
+        showAlert('Student attempt reset successfully.', 'success');
         // Refresh attempts within the modal
         if (modalQuiz) {
           const res = await fetch(`${getApiUrl()}/quizzes/${modalQuiz.id}/all-attempts`, {
@@ -586,10 +688,10 @@ const AdminSubjectPage = () => {
         loadRealQuizzes();
       } else {
         const errData = await response.json();
-        alert('Error resetting attempt: ' + (errData.error || 'Failed response'));
+        showAlert('Error resetting attempt: ' + (errData.error || 'Failed response'), 'error');
       }
     } catch (err) {
-      alert('Error resetting attempt: ' + err.message);
+      showAlert('Error resetting attempt: ' + err.message, 'error');
     } finally {
       setResettingAttemptId(null);
     }
@@ -656,7 +758,14 @@ const AdminSubjectPage = () => {
   const handleBulkDeleteVideos = async () => {
     if (selectedVideoIds.length === 0 || deletingBulkVideos) return;
     const count = selectedVideoIds.length;
-    if (!window.confirm(`Are you sure you want to delete ${count} selected video(s)? This action cannot be undone.`)) {
+    const confirmed = await showConfirm({
+      title: 'Delete Selected Videos?',
+      message: `Are you sure you want to delete ${count} selected video(s)? This action cannot be undone.`,
+      confirmText: `Delete ${count} Video${count > 1 ? 's' : ''}`,
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     setDeletingBulkVideos(true);
@@ -664,10 +773,10 @@ const AdminSubjectPage = () => {
       const res = await videoAPI.bulkDeleteVideos(selectedVideoIds);
       setSelectedVideoIds([]);
       setVideoPage(1);
-      alert(res.data?.message || `${count} video(s) deleted successfully`);
+      showAlert(res.data?.message || `${count} video(s) deleted successfully`, 'success');
       await loadRealVideos();
     } catch (error) {
-      alert('Error deleting selected videos: ' + (error.response?.data?.error || error.message));
+      showAlert('Error deleting selected videos: ' + (error.response?.data?.error || error.message), 'error');
     } finally {
       setDeletingBulkVideos(false);
     }
@@ -693,7 +802,7 @@ const AdminSubjectPage = () => {
       }
       loadRealVideos();
     } catch (error) {
-      alert('Error updating visibility: ' + error.message);
+      showAlert('Error updating visibility: ' + error.message, 'error');
     }
   };
 
@@ -717,12 +826,19 @@ const AdminSubjectPage = () => {
       }
       loadRealQuizzes();
     } catch (error) {
-      alert('Error updating visibility: ' + error.message);
+      showAlert('Error updating visibility: ' + error.message, 'error');
     }
   };
 
   const handleDeleteVideo = async (videoId) => {
-    if (!window.confirm('Are you sure you want to delete this video? This action cannot be undone.')) {
+    const confirmed = await showConfirm({
+      title: 'Delete Video?',
+      message: 'Are you sure you want to delete this video? This action cannot be undone.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     try {
@@ -736,10 +852,10 @@ const AdminSubjectPage = () => {
         throw new Error('Failed to delete video');
       }
       setSelectedVideoIds((prev) => prev.filter((id) => id !== videoId));
-      alert('Video deleted successfully');
+      showAlert('Video deleted successfully', 'success');
       loadRealVideos();
     } catch (error) {
-      alert('Error deleting video: ' + error.message);
+      showAlert('Error deleting video: ' + error.message, 'error');
     }
   };
 
@@ -793,12 +909,19 @@ const AdminSubjectPage = () => {
       }
       loadRealMaterials();
     } catch (error) {
-      alert('Error updating visibility: ' + error.message);
+      showAlert('Error updating visibility: ' + error.message, 'error');
     }
   };
 
   const handleDeleteMaterial = async (materialId) => {
-    if (!window.confirm('Are you sure you want to delete this material? This action cannot be undone.')) {
+    const confirmed = await showConfirm({
+      title: 'Delete Material?',
+      message: 'Are you sure you want to delete this material? This action cannot be undone.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     try {
@@ -811,10 +934,10 @@ const AdminSubjectPage = () => {
       if (!response.ok) {
         throw new Error('Failed to delete material');
       }
-      alert('Material deleted successfully');
+      showAlert('Material deleted successfully', 'success');
       loadRealMaterials();
     } catch (error) {
-      alert('Error deleting material: ' + error.message);
+      showAlert('Error deleting material: ' + error.message, 'error');
     }
   };
 
@@ -850,6 +973,16 @@ const AdminSubjectPage = () => {
 
     loadStudents();
 
+    // Clear previous subject's lists so class tabs and smart defaults never reflect stale data
+    setVideos([]);
+    setQuizzes([]);
+    setMaterials([]);
+    setSelectedVideoIds([]);
+    setVideoPage(1);
+    setQuizPage(1);
+    setMaterialPage(1);
+    hasInitializedClassRef.current = Boolean(searchParams.get('class'));
+
     // Fetch quizzes, videos, materials, and live classes from database instead of mock
     loadRealQuizzes();
     loadRealVideos();
@@ -861,7 +994,7 @@ const AdminSubjectPage = () => {
         setLiveClassActiveCount(list.filter((item) => item.is_published).length);
       })
       .catch(() => setLiveClassActiveCount(0));
-  }, [currentSubject, isValid, navigate]);
+  }, [currentSubject, isValid, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Subject overall summaries
   const subjectOverview = {
@@ -921,12 +1054,147 @@ const AdminSubjectPage = () => {
   const indexOfFirstRow = indexOfLastRow - rowsPerPage;
   const paginatedStudents = filteredStudents.slice(indexOfFirstRow, indexOfLastRow);
 
-  // Group playlist videos vs standalone videos for Admin Subject Video tab
+  // Class-by-class option lists, counts, and filtered datasets
+  const videoClassOptions = React.useMemo(() => getClassTabOptions(videos), [videos]);
+  const videoClassCounts = React.useMemo(
+    () => countItemsByClass(videos, videoClassOptions),
+    [videos, videoClassOptions]
+  );
+
+  const quizClassOptions = React.useMemo(() => getClassTabOptions(quizzes), [quizzes]);
+  const quizClassCounts = React.useMemo(
+    () => countItemsByClass(quizzes, quizClassOptions),
+    [quizzes, quizClassOptions]
+  );
+
+  const materialClassOptions = React.useMemo(() => getClassTabOptions(materials), [materials]);
+  const materialClassCounts = React.useMemo(
+    () => countItemsByClass(materials, materialClassOptions),
+    [materials, materialClassOptions]
+  );
+
+  // Smart default: pick first non-empty class when no explicit ?class= query param is provided
+  useEffect(() => {
+    if (hasInitializedClassRef.current) return;
+    const allItemsLoaded = videos.length > 0 || quizzes.length > 0 || materials.length > 0;
+    if (!allItemsLoaded) return;
+
+    const preferredSource =
+      activeTab === 'videos'
+        ? { options: videoClassOptions, counts: videoClassCounts }
+        : activeTab === 'quizzes'
+        ? { options: quizClassOptions, counts: quizClassCounts }
+        : activeTab === 'materials'
+        ? { options: materialClassOptions, counts: materialClassCounts }
+        : null;
+
+    let firstNonEmpty = preferredSource
+      ? preferredSource.options.find((cls) => (preferredSource.counts[cls] || 0) > 0)
+      : null;
+
+    if (!firstNonEmpty) {
+      const combinedOptions = getClassTabOptions([...videos, ...quizzes, ...materials]);
+      const combinedCounts = countItemsByClass([...videos, ...quizzes, ...materials], combinedOptions);
+      firstNonEmpty = combinedOptions.find((cls) => (combinedCounts[cls] || 0) > 0);
+    }
+
+    if (firstNonEmpty) {
+      hasInitializedClassRef.current = true;
+      setSelectedClass(firstNonEmpty);
+      setVideoClasses([firstNonEmpty]);
+      setMaterialClasses([firstNonEmpty]);
+    }
+  }, [
+    activeTab,
+    videos,
+    quizzes,
+    materials,
+    videoClassOptions,
+    videoClassCounts,
+    quizClassOptions,
+    quizClassCounts,
+    materialClassOptions,
+    materialClassCounts
+  ]);
+
+  const classFilteredVideos = React.useMemo(
+    () => videos.filter((v) => matchesClassBucket(v.class, selectedClass)),
+    [videos, selectedClass]
+  );
+
+  const classFilteredQuizzes = React.useMemo(
+    () => quizzes.filter((q) => matchesClassBucket(q.class, selectedClass)),
+    [quizzes, selectedClass]
+  );
+
+  const classFilteredMaterials = React.useMemo(
+    () => materials.filter((m) => matchesClassBucket(m.class, selectedClass)),
+    [materials, selectedClass]
+  );
+
+  const renderClassTabsBar = (classOptions, classCounts, itemLabel) => {
+    const activeCount = classCounts[selectedClass] || 0;
+    const totalCount = Object.values(classCounts).reduce((sum, n) => sum + n, 0);
+    return (
+      <div className="rounded-2xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/40">
+              <GraduationCap className="w-3.5 h-3.5" />
+            </span>
+            <span className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">
+              Class-by-Class View
+            </span>
+          </div>
+          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
+            Showing <strong className="text-slate-700 dark:text-slate-200">{activeCount}</strong> {itemLabel} in{' '}
+            <strong className="text-indigo-600 dark:text-indigo-400">{selectedClass}</strong>
+            {totalCount > 0 ? ` (${totalCount} class assignment${totalCount === 1 ? '' : 's'} total)` : ''}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+          {classOptions.map((cls) => {
+            const count = classCounts[cls] || 0;
+            const isSelected = selectedClass === cls;
+            return (
+              <button
+                key={cls}
+                type="button"
+                onClick={() => handleSelectClass(cls)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[11px] font-black tracking-wide whitespace-nowrap transition-all duration-150 border shrink-0 ${
+                  isSelected
+                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm shadow-indigo-600/20'
+                    : count > 0
+                    ? 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-300 hover:text-indigo-600 dark:hover:text-indigo-400'
+                    : 'bg-white dark:bg-slate-950/60 border-slate-200/70 dark:border-slate-800/70 text-slate-400 dark:text-slate-500 hover:border-slate-300 hover:text-slate-600'
+                }`}
+              >
+                <span>{cls}</span>
+                <span
+                  className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black ${
+                    isSelected
+                      ? 'bg-white/20 text-white'
+                      : count > 0
+                      ? 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  // Group playlist videos vs standalone videos for Admin Subject Video tab (scoped to selected class)
   const { adminPlaylists, standaloneAdminVideos, activeAdminPlaylist } = React.useMemo(() => {
     const map = new Map();
     const standalone = [];
 
-    videos.forEach((v) => {
+    classFilteredVideos.forEach((v) => {
       if (!v.playlistId) {
         standalone.push(v);
         return;
@@ -973,10 +1241,10 @@ const AdminSubjectPage = () => {
       standaloneAdminVideos: standalone,
       activeAdminPlaylist: active
     };
-  }, [videos, selectedPlaylist]);
+  }, [classFilteredVideos, selectedPlaylist]);
 
-  // 1. Video Table local filtering & pagination
-  const tableSourceVideos = activeAdminPlaylist ? activeAdminPlaylist.videos : videos;
+  // 1. Video Table local filtering & pagination (scoped to selected class)
+  const tableSourceVideos = activeAdminPlaylist ? activeAdminPlaylist.videos : classFilteredVideos;
   const filteredVideos = tableSourceVideos.filter(vid => {
     const matchesSearch = vid.title.toLowerCase().includes(videoSearch.toLowerCase());
     const matchesType = videoTypeFilter === 'All' || vid.type === videoTypeFilter;
@@ -994,8 +1262,8 @@ const AdminSubjectPage = () => {
     return Array.from({ length: maxButtons }, (_, i) => start + i);
   })();
 
-  // 2. Material Table local filtering & pagination
-  const filteredMaterials = materials.filter(mat => {
+  // 2. Material Table local filtering & pagination (scoped to selected class)
+  const filteredMaterials = classFilteredMaterials.filter(mat => {
     const matchesSearch = mat.title.toLowerCase().includes(materialSearch.toLowerCase());
     const matchesType = materialTypeFilter === 'All' || mat.title.toLowerCase().includes(materialTypeFilter.toLowerCase());
     const matchesVis = materialVisFilter === 'All' || (mat.visibility || 'Premium Only') === materialVisFilter;
@@ -1004,8 +1272,8 @@ const AdminSubjectPage = () => {
   const totalMaterialPages = Math.max(1, Math.ceil(filteredMaterials.length / 5));
   const paginatedMaterials = filteredMaterials.slice((materialPage - 1) * 5, materialPage * 5);
 
-  // 3. Quiz Table local filtering & pagination
-  const filteredQuizzes = quizzes.filter(qz => {
+  // 3. Quiz Table local filtering & pagination (scoped to selected class)
+  const filteredQuizzes = classFilteredQuizzes.filter(qz => {
     const matchesSearch = qz.title.toLowerCase().includes(quizSearch.toLowerCase());
     const matchesStatus = quizStatusFilter === 'All' || qz.status === quizStatusFilter;
     return matchesSearch && matchesStatus;
@@ -1045,11 +1313,11 @@ const AdminSubjectPage = () => {
   const handleAddVideoSubmit = async (e) => {
     e.preventDefault();
     if (!videoTitle.trim() || !videoUrl.trim() || !videoChapter.trim()) {
-      alert('Please fill in Title, YouTube Video Link, and Chapter fields.');
+      showAlert('Please fill in Title, YouTube Video Link, and Chapter fields.', 'warning');
       return;
     }
     if (!videoClasses || videoClasses.length === 0) {
-      alert('Please select at least one class.');
+      showAlert('Please select at least one class.', 'warning');
       return;
     }
     try {
@@ -1071,7 +1339,7 @@ const AdminSubjectPage = () => {
         })
       });
       if (response.ok) {
-        alert('Video uploaded successfully!');
+        showAlert('Video uploaded successfully!', 'success');
         setIsAddVideoOpen(false);
         // Reset Form Fields
         setVideoTitle('');
@@ -1085,26 +1353,26 @@ const AdminSubjectPage = () => {
         loadRealVideos();
       } else {
         const errData = await response.json();
-        alert('Failed to upload video: ' + (errData.error || 'Server error'));
+        showAlert('Failed to upload video: ' + (errData.error || 'Server error'), 'error');
       }
     } catch (error) {
-      alert('Error uploading video: ' + error.message);
+      showAlert('Error uploading video: ' + error.message, 'error');
     }
   };
 
   const handleAddMaterialSubmit = async (e) => {
     e.preventDefault();
     if (!materialTitle.trim() || !materialChapter.trim() || !materialDriveUrl.trim()) {
-      alert('Please fill in Title, Google Drive Link, and Chapter fields.');
+      showAlert('Please fill in Title, Google Drive Link, and Chapter fields.', 'warning');
       return;
     }
     const driveCheck = validateGoogleDriveUrl(materialDriveUrl);
     if (!driveCheck.valid) {
-      alert(driveCheck.error);
+      showAlert(driveCheck.error, 'warning');
       return;
     }
     if (!materialClasses || materialClasses.length === 0) {
-      alert('Please select at least one class.');
+      showAlert('Please select at least one class.', 'warning');
       return;
     }
     try {
@@ -1127,7 +1395,7 @@ const AdminSubjectPage = () => {
         })
       });
       if (response.ok) {
-        alert('Material uploaded successfully!');
+        showAlert('Material uploaded successfully!', 'success');
         setIsAddMaterialOpen(false);
         // Reset Form Fields
         setMaterialTitle('');
@@ -1139,10 +1407,10 @@ const AdminSubjectPage = () => {
         loadRealMaterials();
       } else {
         const errData = await response.json();
-        alert('Failed to upload material: ' + (errData.error || 'Server error'));
+        showAlert('Failed to upload material: ' + (errData.error || 'Server error'), 'error');
       }
     } catch (error) {
-      alert('Error uploading material: ' + error.message);
+      showAlert('Error uploading material: ' + error.message, 'error');
     }
   };
 
@@ -1156,10 +1424,10 @@ const AdminSubjectPage = () => {
       try {
         await userAPI.deleteUser(studentToDelete.id);
         setStudents(prev => prev.filter(s => s.id !== studentToDelete.id));
-        alert(`Student "${studentToDelete.name}" has been successfully removed.`);
+        showAlert(`Student "${studentToDelete.name}" has been successfully removed.`, 'success');
       } catch (error) {
         console.error('Failed to delete student:', error);
-        alert(error.response?.data?.error || 'Failed to remove student. Please try again.');
+        showAlert(error.response?.data?.error || 'Failed to remove student. Please try again.', 'error');
       } finally {
         setIsDeleteOpen(false);
         setStudentToDelete(null);
@@ -1176,7 +1444,7 @@ const AdminSubjectPage = () => {
   const handleAddQuizSubmit = async (e) => {
     e.preventDefault();
     if (!quizTitle.trim() || !quizChapter.trim()) {
-      alert('Please fill in Title and Chapter fields.');
+      showAlert('Please fill in Title and Chapter fields.', 'warning');
       return;
     }
     try {
@@ -1200,7 +1468,7 @@ const AdminSubjectPage = () => {
         })
       });
       if (response.ok) {
-        alert('Quiz created and published successfully!');
+        showAlert('Quiz created and published successfully!', 'success');
         // Reload real quizzes list
         loadRealQuizzes();
         // Reset Quiz Fields
@@ -1214,10 +1482,10 @@ const AdminSubjectPage = () => {
         ]);
       } else {
         const errData = await response.json();
-        alert('Failed to create quiz: ' + (errData.error || 'Server error'));
+        showAlert('Failed to create quiz: ' + (errData.error || 'Server error'), 'error');
       }
     } catch (error) {
-      alert('Error creating quiz: ' + error.message);
+      showAlert('Error creating quiz: ' + error.message, 'error');
     }
   };
 
@@ -1239,7 +1507,7 @@ const AdminSubjectPage = () => {
 
   const handleRemoveQuestionRow = (index) => {
     if (questionsList.length === 1) {
-      alert('You must provide at least one question inside a quiz.');
+      showAlert('You must provide at least one question inside a quiz.', 'warning');
       return;
     }
     setQuestionsList(prev => prev.filter((_, i) => i !== index));
@@ -1354,7 +1622,7 @@ const AdminSubjectPage = () => {
     const link = document.createElement('a');
     
     link.setAttribute('href', url);
-    link.setAttribute('download', `LearnoQube_${currentSubject}_VideoLectures.csv`);
+    link.setAttribute('download', `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_VideoLectures.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1365,7 +1633,7 @@ const AdminSubjectPage = () => {
     const printContent = `
       <html>
         <head>
-          <title>${currentSubject} Video Lectures Report</title>
+          <title>${currentSubject} - ${selectedClass} Video Lectures Report</title>
           <style>
             body { font-family: 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #0f172a; }
             h1 { margin-bottom: 5px; font-size: 26px; color: #6366f1; }
@@ -1379,7 +1647,7 @@ const AdminSubjectPage = () => {
           </style>
         </head>
         <body>
-          <h1>LearnoQube - ${currentSubject} Video Lectures</h1>
+          <h1>LearnoQube - ${currentSubject} (${selectedClass}) Video Lectures</h1>
           <p>Video Inventory list — Generated on ${new Date().toLocaleDateString()}</p>
           <table>
             <thead>
@@ -1438,7 +1706,7 @@ const AdminSubjectPage = () => {
     const link = document.createElement('a');
     
     link.setAttribute('href', url);
-    link.setAttribute('download', `LearnoQube_${currentSubject}_StudyMaterials.csv`);
+    link.setAttribute('download', `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_StudyMaterials.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1449,7 +1717,7 @@ const AdminSubjectPage = () => {
     const printContent = `
       <html>
         <head>
-          <title>${currentSubject} Study Materials Report</title>
+          <title>${currentSubject} - ${selectedClass} Study Materials Report</title>
           <style>
             body { font-family: 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #0f172a; }
             h1 { margin-bottom: 5px; font-size: 26px; color: #a855f7; }
@@ -1463,7 +1731,7 @@ const AdminSubjectPage = () => {
           </style>
         </head>
         <body>
-          <h1>LearnoQube - ${currentSubject} Study Materials</h1>
+          <h1>LearnoQube - ${currentSubject} (${selectedClass}) Study Materials</h1>
           <p>Materials Inventory List — Generated on ${new Date().toLocaleDateString()}</p>
           <table>
             <thead>
@@ -1522,7 +1790,7 @@ const AdminSubjectPage = () => {
     const link = document.createElement('a');
     
     link.setAttribute('href', url);
-    link.setAttribute('download', `LearnoQube_${currentSubject}_QuizzesList.csv`);
+    link.setAttribute('download', `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_QuizzesList.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1533,7 +1801,7 @@ const AdminSubjectPage = () => {
     const printContent = `
       <html>
         <head>
-          <title>${currentSubject} Exam Quizzes Report</title>
+          <title>${currentSubject} - ${selectedClass} Exam Quizzes Report</title>
           <style>
             body { font-family: 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #0f172a; }
             h1 { margin-bottom: 5px; font-size: 26px; color: #10b981; }
@@ -1547,7 +1815,7 @@ const AdminSubjectPage = () => {
           </style>
         </head>
         <body>
-          <h1>LearnoQube - ${currentSubject} Exam Quizzes</h1>
+          <h1>LearnoQube - ${currentSubject} (${selectedClass}) Exam Quizzes</h1>
           <p>Quiz Assessment Inventory — Generated on ${new Date().toLocaleDateString()}</p>
           <table>
             <thead>
@@ -1734,7 +2002,7 @@ const AdminSubjectPage = () => {
                 <p className="text-[9px] text-slate-400 dark:text-slate-500 leading-normal">Verify subscription cohort logs</p>
               </div>
               <button 
-                onClick={() => setActiveTab('inventory')}
+                onClick={() => handleSelectMainTab('inventory')}
                 className="w-full mt-3 py-1.5 bg-gradient-to-r from-indigo-500 to-blue-600 hover:from-indigo-600 hover:to-blue-700 text-white text-[9px] font-black tracking-wider rounded-xl transition-all duration-200"
               >
                 Manage Users
@@ -1757,7 +2025,7 @@ const AdminSubjectPage = () => {
                 <p className="text-[9px] text-slate-400 dark:text-slate-500 leading-normal">Set Google Meet live class link</p>
               </div>
               <button 
-                onClick={() => setActiveTab('live')}
+                onClick={() => handleSelectMainTab('live')}
                 className="w-full mt-3 py-1.5 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white text-[9px] font-black tracking-wider rounded-xl transition-all duration-200"
               >
                 Manage Live Link
@@ -1783,7 +2051,7 @@ const AdminSubjectPage = () => {
             return (
               <button 
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleSelectMainTab(tab.id)}
                 className={`relative py-3.5 px-4 font-black text-xs tracking-wider flex items-center gap-2 transition-colors duration-200 whitespace-nowrap ${
                   isActive 
                     ? tab.id === 'live'
@@ -2027,11 +2295,13 @@ const AdminSubjectPage = () => {
               exit={{ opacity: 0, y: -10 }}
               className="space-y-6"
             >
+              {renderClassTabsBar(videoClassOptions, videoClassCounts, 'video(s)')}
+
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 pl-1">
                   <div className="flex items-center gap-3">
                     <span className="block text-[10px] font-black text-indigo-500 uppercase tracking-widest">
-                      {activeAdminPlaylist ? 'Playlist Lectures Grid' : 'Active Video Lectures & Playlists'}
+                      {activeAdminPlaylist ? `${selectedClass} • Playlist Lectures Grid` : `${selectedClass} • Video Lectures & Playlists`}
                     </span>
                     <span className="block text-[10px] font-bold text-slate-400">
                       {activeAdminPlaylist
@@ -2039,23 +2309,23 @@ const AdminSubjectPage = () => {
                         : `${adminPlaylists.length} Playlist(s) • ${standaloneAdminVideos.length} Single Video(s)`}
                     </span>
                   </div>
-                  {(activeAdminPlaylist ? activeAdminPlaylist.videos.length > 0 : videos.length > 0) && (
+                  {(activeAdminPlaylist ? activeAdminPlaylist.videos.length > 0 : classFilteredVideos.length > 0) && (
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() =>
                           toggleSelectAllTargetVideos(
-                            activeAdminPlaylist ? activeAdminPlaylist.videos : videos
+                            activeAdminPlaylist ? activeAdminPlaylist.videos : classFilteredVideos
                           )
                         }
                         className="py-1.5 px-3 rounded-lg text-[10px] font-black bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition-all border border-slate-200 dark:border-slate-800"
                       >
                         {areAllTargetVideosSelected(
-                          activeAdminPlaylist ? activeAdminPlaylist.videos : videos
+                          activeAdminPlaylist ? activeAdminPlaylist.videos : classFilteredVideos
                         )
                           ? 'Deselect All'
                           : `Select All (${
-                              (activeAdminPlaylist ? activeAdminPlaylist.videos : videos).length
+                              (activeAdminPlaylist ? activeAdminPlaylist.videos : classFilteredVideos).length
                             })`}
                       </button>
                       {selectedVideoIds.length > 0 && (
@@ -2201,6 +2471,20 @@ const AdminSubjectPage = () => {
                         );
                       })}
                     </div>
+                  </div>
+                ) : classFilteredVideos.length === 0 ? (
+                  <div className="rounded-3xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a]/70 p-10 text-center space-y-2">
+                    <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-500 flex items-center justify-center mx-auto">
+                      <Video className="w-5 h-5" />
+                    </div>
+                    <h4 className="text-sm font-black text-slate-700 dark:text-slate-200">
+                      No video lectures for {selectedClass}
+                    </h4>
+                    <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 max-w-md mx-auto">
+                      {videos.length > 0
+                        ? `Select another class tab above to view videos assigned to other classes.`
+                        : `Upload a video lecture for ${currentSubject} (${selectedClass}) to get started.`}
+                    </p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -2360,7 +2644,7 @@ const AdminSubjectPage = () => {
                 <div className="p-6 border-b border-slate-100 dark:border-indigo-950/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} Database</span>
+                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} • {selectedClass} Database</span>
                       <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
                         Lectures Inventory Database
                       </h3>
@@ -2551,7 +2835,7 @@ const AdminSubjectPage = () => {
                       ) : (
                         <tr>
                           <td colSpan="7" className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10">
-                            <span>No lectures found matching current filters.</span>
+                            <span>No lectures found for {selectedClass} matching current filters.</span>
                           </td>
                         </tr>
                       )}
@@ -2608,11 +2892,13 @@ const AdminSubjectPage = () => {
               exit={{ opacity: 0, y: -10 }}
               className="space-y-6"
             >
+              {renderClassTabsBar(quizClassOptions, quizClassCounts, 'quiz(zes)')}
+
               <div className="rounded-3xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas overflow-hidden">
                 <div className="p-6 border-b border-slate-100 dark:border-indigo-950/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} Database</span>
+                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} • {selectedClass} Database</span>
                       <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
                         Quiz Assessments Database
                       </h3>
@@ -2752,7 +3038,7 @@ const AdminSubjectPage = () => {
                       ) : (
                         <tr>
                           <td colSpan="8" className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10">
-                            <span>No exam quizzes found matching current filters.</span>
+                            <span>No exam quizzes found for {selectedClass} matching current filters.</span>
                           </td>
                         </tr>
                       )}
@@ -2809,11 +3095,13 @@ const AdminSubjectPage = () => {
               exit={{ opacity: 0, y: -10 }}
               className="space-y-6"
             >
+              {renderClassTabsBar(materialClassOptions, materialClassCounts, 'material(s)')}
+
               <div className="rounded-3xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas overflow-hidden">
                 <div className="p-6 border-b border-slate-100 dark:border-indigo-950/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} Database</span>
+                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} • {selectedClass} Database</span>
                       <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
                         Study Materials Database
                       </h3>
@@ -2945,7 +3233,7 @@ const AdminSubjectPage = () => {
                       ) : (
                         <tr>
                           <td colSpan="4" className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10">
-                            <span>No materials found matching current filters.</span>
+                            <span>No study materials found for {selectedClass} matching current filters.</span>
                           </td>
                         </tr>
                       )}
@@ -3180,7 +3468,7 @@ const AdminSubjectPage = () => {
                     setPlaylistInitialUrl('');
                   }}
                   onSuccess={(res) => {
-                    alert(res.message || 'Playlist videos imported successfully!');
+                    showAlert(res.message || 'Playlist videos imported successfully!', 'success');
                     setIsAddVideoOpen(false);
                     setVideoUploadMode('single');
                     setPlaylistInitialUrl('');
@@ -3468,13 +3756,13 @@ const AdminSubjectPage = () => {
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-900 shadow-2xl max-w-sm w-full p-6 relative overflow-hidden text-slate-805 dark:text-slate-200"
+              className="bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-900 shadow-2xl max-w-sm w-full p-6 relative overflow-hidden text-slate-800 dark:text-slate-200"
             >
               <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-rose-500 to-red-600" />
               
               <div className="flex flex-col items-center text-center space-y-4 py-4">
-                <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/20 text-rose-550 border border-rose-100 dark:border-rose-900/30 flex items-center justify-center shadow-sm">
-                  <AlertTriangle className="w-6 h-6 stroke-[1.5]" />
+                <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400 border border-rose-100 dark:border-rose-900/30 flex items-center justify-center shadow-sm">
+                  <AlertTriangle className="w-6 h-6 stroke-[1.75]" />
                 </div>
                 <div>
                   <h3 className="font-black text-slate-850 dark:text-slate-100 text-sm tracking-wide font-sans">Delete Student Confirmation</h3>
@@ -3484,18 +3772,18 @@ const AdminSubjectPage = () => {
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-900 flex items-center justify-center gap-3">
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-900 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-center gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => { setIsDeleteOpen(false); setStudentToDelete(null); }}
-                  className="py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-555 hover:bg-slate-50 dark:hover:bg-slate-900 text-[11px] font-bold"
+                  className="w-full sm:w-auto py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-900 text-xs font-bold transition-colors duration-150"
                 >
                   Cancel, Keep
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmDelete}
-                  className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-red-650 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-md shadow-rose-600/10 transition-colors duration-150 text-[11px] font-bold"
+                  className="w-full sm:w-auto py-2.5 px-5 rounded-xl bg-rose-600 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-md shadow-rose-600/20 transition-all duration-150 text-xs font-bold"
                 >
                   Yes, Remove
                 </button>

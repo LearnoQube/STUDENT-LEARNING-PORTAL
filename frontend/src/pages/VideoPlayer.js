@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { videoAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { useDialog } from '../context/DialogContext';
 import StudentLayout from '../layouts/StudentLayout';
 import AdminLayout from '../layouts/AdminLayout';
 import PageHeader from '../components/layout/PageHeader';
@@ -31,6 +32,7 @@ const VideoPlayer = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { user } = useAuth();
+  const { showAlert } = useDialog();
   const isAdmin = user?.role === 'admin' || location.pathname.startsWith('/admin');
 
   // Component States
@@ -449,7 +451,7 @@ const VideoPlayer = () => {
                   />
                 </div>
                 <button
-                  onClick={() => alert('Notes saved locally to session!')}
+                  onClick={() => showAlert('Notes saved locally to session!', 'success')}
                   className="w-full py-3 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-600 text-indigo-600 dark:text-indigo-400 hover:text-white font-bold text-xs tracking-wide transition-smooth shadow-sm"
                 >
                   Save Session Notes

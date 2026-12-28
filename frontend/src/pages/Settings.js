@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useDialog } from '../context/DialogContext';
 import { useNavigate } from 'react-router-dom';
 import { subscriptionAPI } from '../services/api';
 import StudentLayout from '../layouts/StudentLayout';
@@ -18,6 +19,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 const Settings = () => {
   const { user } = useAuth();
+  const { showAlert } = useDialog();
   const navigate = useNavigate();
 
   // Settings States
@@ -113,7 +115,7 @@ const Settings = () => {
   const handlePasswordSave = (e) => {
     e.preventDefault();
     if (!currentPassword || !newPassword) {
-      alert('Please fill out all fields.');
+      showAlert('Please fill out all fields.', 'warning');
       return;
     }
     showToast('Password credentials changed successfully!');

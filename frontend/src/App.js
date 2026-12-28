@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { DialogProvider } from './context/DialogContext';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
@@ -34,7 +35,7 @@ import AIMascot from './components/AIMascot';
 import './App.css';
 
 const ScrollToTop = () => {
-  const { pathname, search, hash } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
 
   useEffect(() => {
     if (hash) {
@@ -51,7 +52,7 @@ const ScrollToTop = () => {
         }, 100);
         return () => clearTimeout(timer);
       }
-    } else {
+    } else if (!state?.preserveScroll) {
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
@@ -59,7 +60,7 @@ const ScrollToTop = () => {
         el.scrollTop = 0;
       });
     }
-  }, [pathname, search, hash]);
+  }, [pathname, search, hash, state]);
 
   return null;
 };
@@ -154,7 +155,9 @@ function App() {
   return (
     <Router>
       <AuthProvider>
-        <AppContent />
+        <DialogProvider>
+          <AppContent />
+        </DialogProvider>
       </AuthProvider>
     </Router>
   );

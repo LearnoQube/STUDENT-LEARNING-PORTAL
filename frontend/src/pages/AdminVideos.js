@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useDialog } from '../context/DialogContext';
 import { videoAPI, getApiUrl } from '../services/api';
 import PlaylistImportPanel from '../components/video/PlaylistImportPanel';
 import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
@@ -8,6 +9,7 @@ import '../styles/AdminVideos.css';
 
 const AdminVideos = () => {
   const navigate = useNavigate();
+  const { showConfirm } = useDialog();
   const [searchParams, setSearchParams] = useSearchParams();
   const [videos, setVideos] = useState([]);
   const [selectedPlaylist, setSelectedPlaylist] = useState(() => searchParams.get('playlist') || 'All');
@@ -185,7 +187,14 @@ const AdminVideos = () => {
   };
 
   const handleDelete = async (videoId) => {
-    if (!window.confirm('Are you sure you want to delete this video?')) return;
+    const confirmed = await showConfirm({
+      title: 'Delete Video?',
+      message: 'Are you sure you want to delete this video? This action cannot be undone.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
     
     setLoading(true);
     try {
@@ -286,7 +295,14 @@ const AdminVideos = () => {
   const handleBulkDelete = async () => {
     if (selectedVideoIds.length === 0) return;
     const count = selectedVideoIds.length;
-    if (!window.confirm(`Are you sure you want to delete ${count} selected video(s)? This action cannot be undone.`)) {
+    const confirmed = await showConfirm({
+      title: 'Delete Selected Videos?',
+      message: `Are you sure you want to delete ${count} selected video(s)? This action cannot be undone.`,
+      confirmText: `Delete ${count} Video${count > 1 ? 's' : ''}`,
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useDialog } from '../../context/DialogContext';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import LearnoQubeLogo from '../LearnoQubeLogo';
@@ -26,6 +27,7 @@ const AdminSidebar = ({
   setIsMobileOpen 
 }) => {
   const { user, logout } = useAuth();
+  const { showAlert } = useDialog();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -54,7 +56,7 @@ const AdminSidebar = ({
     } else if (item.key === 'promotions') {
       navigate('/admin/users');
     } else {
-      alert(`Portal settings: ${item.name} panel loaded.`);
+      showAlert(`Portal settings: ${item.name} panel loaded.`, 'info');
     }
   };
 

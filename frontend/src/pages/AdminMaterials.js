@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useDialog } from '../context/DialogContext';
 import { materialAPI, getApiUrl } from '../services/api';
 import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
 import MaterialViewerModal from '../components/MaterialViewerModal';
@@ -8,6 +9,7 @@ import '../styles/AdminMaterials.css';
 
 const AdminMaterials = () => {
   const navigate = useNavigate();
+  const { showConfirm } = useDialog();
   const [materials, setMaterials] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [previewMaterial, setPreviewMaterial] = useState(null);
@@ -158,7 +160,14 @@ const AdminMaterials = () => {
   };
 
   const handleDelete = async (materialId) => {
-    if (!window.confirm('Are you sure you want to delete this material?')) return;
+    const confirmed = await showConfirm({
+      title: 'Delete Material?',
+      message: 'Are you sure you want to delete this material? This action cannot be undone.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) return;
     
     setLoading(true);
     try {
