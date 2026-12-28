@@ -35,7 +35,7 @@ import AIMascot from './components/AIMascot';
 import './App.css';
 
 const ScrollToTop = () => {
-  const { pathname, search, hash } = useLocation();
+  const { pathname, search, hash, state } = useLocation();
 
   useEffect(() => {
     if (hash) {
@@ -52,7 +52,7 @@ const ScrollToTop = () => {
         }, 100);
         return () => clearTimeout(timer);
       }
-    } else {
+    } else if (!state?.preserveScroll) {
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
@@ -60,7 +60,7 @@ const ScrollToTop = () => {
         el.scrollTop = 0;
       });
     }
-  }, [pathname, search, hash]);
+  }, [pathname, search, hash, state]);
 
   return null;
 };

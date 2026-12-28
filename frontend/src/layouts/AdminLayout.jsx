@@ -17,7 +17,7 @@ const AdminLayout = ({
   const location = useLocation();
 
   useLayoutEffect(() => {
-    if (!location.hash) {
+    if (!location.hash && !location.state?.preserveScroll) {
       if (mainRef.current) {
         mainRef.current.scrollTop = 0;
       }
@@ -25,7 +25,7 @@ const AdminLayout = ({
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
     }
-  }, [location.pathname, location.search, location.hash]);
+  }, [location.pathname, location.search, location.hash, location.state]);
 
   return (
     <div className="admin-layout-root h-screen bg-slate-50 dark:bg-slate-950 flex font-sans transition-colors duration-300 text-slate-800 dark:text-slate-200 overflow-hidden">

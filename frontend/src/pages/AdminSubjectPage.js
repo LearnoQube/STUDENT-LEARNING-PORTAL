@@ -31,7 +31,11 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomSelect from '../components/dashboard/CustomSelect';
-import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
+import MultiClassSelect, {
+  formatClassSelection,
+  STANDARD_CLASS_OPTIONS,
+  toClassArray
+} from '../components/dashboard/MultiClassSelect';
 import RichQuizContent from '../components/RichQuizContent';
 import PlaylistImportPanel from '../components/video/PlaylistImportPanel';
 import SubjectLiveClassPanel from '../components/dashboard/SubjectLiveClassPanel';
@@ -114,6 +118,45 @@ const COLORS = {
   slateDark: '#1e293b'
 };
 
+const getItemClassBuckets = (itemClass) => {
+  const arr = toClassArray(itemClass, STANDARD_CLASS_OPTIONS);
+  if (arr.length === 0) return ['All Classes'];
+  return arr;
+};
+
+const matchesClassBucket = (itemClass, targetClass) => {
+  return getItemClassBuckets(itemClass).includes(targetClass);
+};
+
+const getClassTabOptions = (items) => {
+  const extra = [];
+  const seen = new Set([...STANDARD_CLASS_OPTIONS, 'All Classes'].map((c) => c.toLowerCase()));
+  (items || []).forEach((item) => {
+    getItemClassBuckets(item.class).forEach((cls) => {
+      const key = cls.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        extra.push(cls);
+      }
+    });
+  });
+  extra.sort((a, b) => a.localeCompare(b));
+  return [...STANDARD_CLASS_OPTIONS, ...extra, 'All Classes'];
+};
+
+const countItemsByClass = (items, classOptions) => {
+  const counts = {};
+  classOptions.forEach((cls) => {
+    counts[cls] = 0;
+  });
+  (items || []).forEach((item) => {
+    getItemClassBuckets(item.class).forEach((cls) => {
+      counts[cls] = (counts[cls] || 0) + 1;
+    });
+  });
+  return counts;
+};
+
 const AdminSubjectPage = () => {
   const { subjectName } = useParams();
   const navigate = useNavigate();
@@ -180,12 +223,33 @@ const AdminSubjectPage = () => {
   const [activeTab, setActiveTab] = useState(
     ['inventory', 'videos', 'quizzes', 'materials', 'live'].includes(initialTabParam) ? initialTabParam : 'inventory'
   );
+  const [selectedClass, setSelectedClass] = useState(() => searchParams.get('class') || 'Class 6');
+  const hasInitializedClassRef = React.useRef(Boolean(searchParams.get('class')));
+
   useEffect(() => {
     const tabParam = searchParams.get('tab');
     if (['inventory', 'videos', 'quizzes', 'materials', 'live'].includes(tabParam)) {
       setActiveTab(tabParam);
     }
+    const classParam = searchParams.get('class');
+    if (classParam) {
+      hasInitializedClassRef.current = true;
+      setSelectedClass(classParam);
+    }
   }, [searchParams]);
+
+  const handleSelectMainTab = (tabId) => {
+    setActiveTab(tabId);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', tabId);
+    if (tabId !== 'videos') {
+      nextParams.delete('playlist');
+    }
+    if (['videos', 'quizzes', 'materials'].includes(tabId)) {
+      nextParams.set('class', selectedClass);
+    }
+    setSearchParams(nextParams, { replace: true, state: { preserveScroll: true } });
+  };
   const [searchQuery, setSearchQuery] = useState('');
 
   // Table local filters
@@ -245,10 +309,13 @@ const AdminSubjectPage = () => {
 
   const handlePlayVideo = (video) => {
     if (!video?.id) return;
-    const backTo =
-      selectedPlaylist && selectedPlaylist !== 'All'
-        ? `/admin/subject/${(subjectName || '').toLowerCase()}?tab=videos&playlist=${encodeURIComponent(selectedPlaylist)}`
-        : `/admin/subject/${(subjectName || '').toLowerCase()}?tab=videos`;
+    const backToParams = new URLSearchParams();
+    backToParams.set('tab', 'videos');
+    backToParams.set('class', selectedClass);
+    if (selectedPlaylist && selectedPlaylist !== 'All') {
+      backToParams.set('playlist', selectedPlaylist);
+    }
+    const backTo = `/admin/subject/${(subjectName || '').toLowerCase()}?${backToParams.toString()}`;
     navigate(`/admin/videos/${video.id}`, {
       state: {
         backTo
@@ -310,13 +377,32 @@ const AdminSubjectPage = () => {
     setSelectedPlaylist(playlistId);
     setVideoPage(1);
     const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', 'videos');
+    nextParams.set('class', selectedClass);
     if (playlistId && playlistId !== 'All') {
-      nextParams.set('tab', 'videos');
       nextParams.set('playlist', playlistId);
     } else {
       nextParams.delete('playlist');
     }
     setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleSelectClass = (cls) => {
+    hasInitializedClassRef.current = true;
+    setSelectedClass(cls);
+    setVideoPage(1);
+    setQuizPage(1);
+    setMaterialPage(1);
+    setSelectedVideoIds([]);
+    setSelectedPlaylist('All');
+    if (STANDARD_CLASS_OPTIONS.includes(cls) || cls === 'All Classes') {
+      setVideoClasses([cls]);
+      setMaterialClasses([cls]);
+    }
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('class', cls);
+    nextParams.delete('playlist');
+    setSearchParams(nextParams, { replace: true, state: { preserveScroll: true } });
   };
 
   // Material Table local filter states
@@ -887,6 +973,16 @@ const AdminSubjectPage = () => {
 
     loadStudents();
 
+    // Clear previous subject's lists so class tabs and smart defaults never reflect stale data
+    setVideos([]);
+    setQuizzes([]);
+    setMaterials([]);
+    setSelectedVideoIds([]);
+    setVideoPage(1);
+    setQuizPage(1);
+    setMaterialPage(1);
+    hasInitializedClassRef.current = Boolean(searchParams.get('class'));
+
     // Fetch quizzes, videos, materials, and live classes from database instead of mock
     loadRealQuizzes();
     loadRealVideos();
@@ -898,7 +994,7 @@ const AdminSubjectPage = () => {
         setLiveClassActiveCount(list.filter((item) => item.is_published).length);
       })
       .catch(() => setLiveClassActiveCount(0));
-  }, [currentSubject, isValid, navigate]);
+  }, [currentSubject, isValid, navigate]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Subject overall summaries
   const subjectOverview = {
@@ -958,12 +1054,147 @@ const AdminSubjectPage = () => {
   const indexOfFirstRow = indexOfLastRow - rowsPerPage;
   const paginatedStudents = filteredStudents.slice(indexOfFirstRow, indexOfLastRow);
 
-  // Group playlist videos vs standalone videos for Admin Subject Video tab
+  // Class-by-class option lists, counts, and filtered datasets
+  const videoClassOptions = React.useMemo(() => getClassTabOptions(videos), [videos]);
+  const videoClassCounts = React.useMemo(
+    () => countItemsByClass(videos, videoClassOptions),
+    [videos, videoClassOptions]
+  );
+
+  const quizClassOptions = React.useMemo(() => getClassTabOptions(quizzes), [quizzes]);
+  const quizClassCounts = React.useMemo(
+    () => countItemsByClass(quizzes, quizClassOptions),
+    [quizzes, quizClassOptions]
+  );
+
+  const materialClassOptions = React.useMemo(() => getClassTabOptions(materials), [materials]);
+  const materialClassCounts = React.useMemo(
+    () => countItemsByClass(materials, materialClassOptions),
+    [materials, materialClassOptions]
+  );
+
+  // Smart default: pick first non-empty class when no explicit ?class= query param is provided
+  useEffect(() => {
+    if (hasInitializedClassRef.current) return;
+    const allItemsLoaded = videos.length > 0 || quizzes.length > 0 || materials.length > 0;
+    if (!allItemsLoaded) return;
+
+    const preferredSource =
+      activeTab === 'videos'
+        ? { options: videoClassOptions, counts: videoClassCounts }
+        : activeTab === 'quizzes'
+        ? { options: quizClassOptions, counts: quizClassCounts }
+        : activeTab === 'materials'
+        ? { options: materialClassOptions, counts: materialClassCounts }
+        : null;
+
+    let firstNonEmpty = preferredSource
+      ? preferredSource.options.find((cls) => (preferredSource.counts[cls] || 0) > 0)
+      : null;
+
+    if (!firstNonEmpty) {
+      const combinedOptions = getClassTabOptions([...videos, ...quizzes, ...materials]);
+      const combinedCounts = countItemsByClass([...videos, ...quizzes, ...materials], combinedOptions);
+      firstNonEmpty = combinedOptions.find((cls) => (combinedCounts[cls] || 0) > 0);
+    }
+
+    if (firstNonEmpty) {
+      hasInitializedClassRef.current = true;
+      setSelectedClass(firstNonEmpty);
+      setVideoClasses([firstNonEmpty]);
+      setMaterialClasses([firstNonEmpty]);
+    }
+  }, [
+    activeTab,
+    videos,
+    quizzes,
+    materials,
+    videoClassOptions,
+    videoClassCounts,
+    quizClassOptions,
+    quizClassCounts,
+    materialClassOptions,
+    materialClassCounts
+  ]);
+
+  const classFilteredVideos = React.useMemo(
+    () => videos.filter((v) => matchesClassBucket(v.class, selectedClass)),
+    [videos, selectedClass]
+  );
+
+  const classFilteredQuizzes = React.useMemo(
+    () => quizzes.filter((q) => matchesClassBucket(q.class, selectedClass)),
+    [quizzes, selectedClass]
+  );
+
+  const classFilteredMaterials = React.useMemo(
+    () => materials.filter((m) => matchesClassBucket(m.class, selectedClass)),
+    [materials, selectedClass]
+  );
+
+  const renderClassTabsBar = (classOptions, classCounts, itemLabel) => {
+    const activeCount = classCounts[selectedClass] || 0;
+    const totalCount = Object.values(classCounts).reduce((sum, n) => sum + n, 0);
+    return (
+      <div className="rounded-2xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/40">
+              <GraduationCap className="w-3.5 h-3.5" />
+            </span>
+            <span className="text-[10px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-widest">
+              Class-by-Class View
+            </span>
+          </div>
+          <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500">
+            Showing <strong className="text-slate-700 dark:text-slate-200">{activeCount}</strong> {itemLabel} in{' '}
+            <strong className="text-indigo-600 dark:text-indigo-400">{selectedClass}</strong>
+            {totalCount > 0 ? ` (${totalCount} class assignment${totalCount === 1 ? '' : 's'} total)` : ''}
+          </span>
+        </div>
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 no-scrollbar">
+          {classOptions.map((cls) => {
+            const count = classCounts[cls] || 0;
+            const isSelected = selectedClass === cls;
+            return (
+              <button
+                key={cls}
+                type="button"
+                onClick={() => handleSelectClass(cls)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-[11px] font-black tracking-wide whitespace-nowrap transition-all duration-150 border shrink-0 ${
+                  isSelected
+                    ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm shadow-indigo-600/20'
+                    : count > 0
+                    ? 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-indigo-300 hover:text-indigo-600 dark:hover:text-indigo-400'
+                    : 'bg-white dark:bg-slate-950/60 border-slate-200/70 dark:border-slate-800/70 text-slate-400 dark:text-slate-500 hover:border-slate-300 hover:text-slate-600'
+                }`}
+              >
+                <span>{cls}</span>
+                <span
+                  className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black ${
+                    isSelected
+                      ? 'bg-white/20 text-white'
+                      : count > 0
+                      ? 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  // Group playlist videos vs standalone videos for Admin Subject Video tab (scoped to selected class)
   const { adminPlaylists, standaloneAdminVideos, activeAdminPlaylist } = React.useMemo(() => {
     const map = new Map();
     const standalone = [];
 
-    videos.forEach((v) => {
+    classFilteredVideos.forEach((v) => {
       if (!v.playlistId) {
         standalone.push(v);
         return;
@@ -1010,10 +1241,10 @@ const AdminSubjectPage = () => {
       standaloneAdminVideos: standalone,
       activeAdminPlaylist: active
     };
-  }, [videos, selectedPlaylist]);
+  }, [classFilteredVideos, selectedPlaylist]);
 
-  // 1. Video Table local filtering & pagination
-  const tableSourceVideos = activeAdminPlaylist ? activeAdminPlaylist.videos : videos;
+  // 1. Video Table local filtering & pagination (scoped to selected class)
+  const tableSourceVideos = activeAdminPlaylist ? activeAdminPlaylist.videos : classFilteredVideos;
   const filteredVideos = tableSourceVideos.filter(vid => {
     const matchesSearch = vid.title.toLowerCase().includes(videoSearch.toLowerCase());
     const matchesType = videoTypeFilter === 'All' || vid.type === videoTypeFilter;
@@ -1031,8 +1262,8 @@ const AdminSubjectPage = () => {
     return Array.from({ length: maxButtons }, (_, i) => start + i);
   })();
 
-  // 2. Material Table local filtering & pagination
-  const filteredMaterials = materials.filter(mat => {
+  // 2. Material Table local filtering & pagination (scoped to selected class)
+  const filteredMaterials = classFilteredMaterials.filter(mat => {
     const matchesSearch = mat.title.toLowerCase().includes(materialSearch.toLowerCase());
     const matchesType = materialTypeFilter === 'All' || mat.title.toLowerCase().includes(materialTypeFilter.toLowerCase());
     const matchesVis = materialVisFilter === 'All' || (mat.visibility || 'Premium Only') === materialVisFilter;
@@ -1041,8 +1272,8 @@ const AdminSubjectPage = () => {
   const totalMaterialPages = Math.max(1, Math.ceil(filteredMaterials.length / 5));
   const paginatedMaterials = filteredMaterials.slice((materialPage - 1) * 5, materialPage * 5);
 
-  // 3. Quiz Table local filtering & pagination
-  const filteredQuizzes = quizzes.filter(qz => {
+  // 3. Quiz Table local filtering & pagination (scoped to selected class)
+  const filteredQuizzes = classFilteredQuizzes.filter(qz => {
     const matchesSearch = qz.title.toLowerCase().includes(quizSearch.toLowerCase());
     const matchesStatus = quizStatusFilter === 'All' || qz.status === quizStatusFilter;
     return matchesSearch && matchesStatus;
@@ -1391,7 +1622,7 @@ const AdminSubjectPage = () => {
     const link = document.createElement('a');
     
     link.setAttribute('href', url);
-    link.setAttribute('download', `LearnoQube_${currentSubject}_VideoLectures.csv`);
+    link.setAttribute('download', `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_VideoLectures.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1402,7 +1633,7 @@ const AdminSubjectPage = () => {
     const printContent = `
       <html>
         <head>
-          <title>${currentSubject} Video Lectures Report</title>
+          <title>${currentSubject} - ${selectedClass} Video Lectures Report</title>
           <style>
             body { font-family: 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #0f172a; }
             h1 { margin-bottom: 5px; font-size: 26px; color: #6366f1; }
@@ -1416,7 +1647,7 @@ const AdminSubjectPage = () => {
           </style>
         </head>
         <body>
-          <h1>LearnoQube - ${currentSubject} Video Lectures</h1>
+          <h1>LearnoQube - ${currentSubject} (${selectedClass}) Video Lectures</h1>
           <p>Video Inventory list — Generated on ${new Date().toLocaleDateString()}</p>
           <table>
             <thead>
@@ -1475,7 +1706,7 @@ const AdminSubjectPage = () => {
     const link = document.createElement('a');
     
     link.setAttribute('href', url);
-    link.setAttribute('download', `LearnoQube_${currentSubject}_StudyMaterials.csv`);
+    link.setAttribute('download', `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_StudyMaterials.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1486,7 +1717,7 @@ const AdminSubjectPage = () => {
     const printContent = `
       <html>
         <head>
-          <title>${currentSubject} Study Materials Report</title>
+          <title>${currentSubject} - ${selectedClass} Study Materials Report</title>
           <style>
             body { font-family: 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #0f172a; }
             h1 { margin-bottom: 5px; font-size: 26px; color: #a855f7; }
@@ -1500,7 +1731,7 @@ const AdminSubjectPage = () => {
           </style>
         </head>
         <body>
-          <h1>LearnoQube - ${currentSubject} Study Materials</h1>
+          <h1>LearnoQube - ${currentSubject} (${selectedClass}) Study Materials</h1>
           <p>Materials Inventory List — Generated on ${new Date().toLocaleDateString()}</p>
           <table>
             <thead>
@@ -1559,7 +1790,7 @@ const AdminSubjectPage = () => {
     const link = document.createElement('a');
     
     link.setAttribute('href', url);
-    link.setAttribute('download', `LearnoQube_${currentSubject}_QuizzesList.csv`);
+    link.setAttribute('download', `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_QuizzesList.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1570,7 +1801,7 @@ const AdminSubjectPage = () => {
     const printContent = `
       <html>
         <head>
-          <title>${currentSubject} Exam Quizzes Report</title>
+          <title>${currentSubject} - ${selectedClass} Exam Quizzes Report</title>
           <style>
             body { font-family: 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #0f172a; }
             h1 { margin-bottom: 5px; font-size: 26px; color: #10b981; }
@@ -1584,7 +1815,7 @@ const AdminSubjectPage = () => {
           </style>
         </head>
         <body>
-          <h1>LearnoQube - ${currentSubject} Exam Quizzes</h1>
+          <h1>LearnoQube - ${currentSubject} (${selectedClass}) Exam Quizzes</h1>
           <p>Quiz Assessment Inventory — Generated on ${new Date().toLocaleDateString()}</p>
           <table>
             <thead>
@@ -1771,7 +2002,7 @@ const AdminSubjectPage = () => {
                 <p className="text-[9px] text-slate-400 dark:text-slate-500 leading-normal">Verify subscription cohort logs</p>
               </div>
               <button 
-                onClick={() => setActiveTab('inventory')}
+                onClick={() => handleSelectMainTab('inventory')}
                 className="w-full mt-3 py-1.5 bg-gradient-to-r from-indigo-500 to-blue-600 hover:from-indigo-600 hover:to-blue-700 text-white text-[9px] font-black tracking-wider rounded-xl transition-all duration-200"
               >
                 Manage Users
@@ -1794,7 +2025,7 @@ const AdminSubjectPage = () => {
                 <p className="text-[9px] text-slate-400 dark:text-slate-500 leading-normal">Set Google Meet live class link</p>
               </div>
               <button 
-                onClick={() => setActiveTab('live')}
+                onClick={() => handleSelectMainTab('live')}
                 className="w-full mt-3 py-1.5 bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white text-[9px] font-black tracking-wider rounded-xl transition-all duration-200"
               >
                 Manage Live Link
@@ -1820,7 +2051,7 @@ const AdminSubjectPage = () => {
             return (
               <button 
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => handleSelectMainTab(tab.id)}
                 className={`relative py-3.5 px-4 font-black text-xs tracking-wider flex items-center gap-2 transition-colors duration-200 whitespace-nowrap ${
                   isActive 
                     ? tab.id === 'live'
@@ -2064,11 +2295,13 @@ const AdminSubjectPage = () => {
               exit={{ opacity: 0, y: -10 }}
               className="space-y-6"
             >
+              {renderClassTabsBar(videoClassOptions, videoClassCounts, 'video(s)')}
+
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3 pl-1">
                   <div className="flex items-center gap-3">
                     <span className="block text-[10px] font-black text-indigo-500 uppercase tracking-widest">
-                      {activeAdminPlaylist ? 'Playlist Lectures Grid' : 'Active Video Lectures & Playlists'}
+                      {activeAdminPlaylist ? `${selectedClass} • Playlist Lectures Grid` : `${selectedClass} • Video Lectures & Playlists`}
                     </span>
                     <span className="block text-[10px] font-bold text-slate-400">
                       {activeAdminPlaylist
@@ -2076,23 +2309,23 @@ const AdminSubjectPage = () => {
                         : `${adminPlaylists.length} Playlist(s) • ${standaloneAdminVideos.length} Single Video(s)`}
                     </span>
                   </div>
-                  {(activeAdminPlaylist ? activeAdminPlaylist.videos.length > 0 : videos.length > 0) && (
+                  {(activeAdminPlaylist ? activeAdminPlaylist.videos.length > 0 : classFilteredVideos.length > 0) && (
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() =>
                           toggleSelectAllTargetVideos(
-                            activeAdminPlaylist ? activeAdminPlaylist.videos : videos
+                            activeAdminPlaylist ? activeAdminPlaylist.videos : classFilteredVideos
                           )
                         }
                         className="py-1.5 px-3 rounded-lg text-[10px] font-black bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition-all border border-slate-200 dark:border-slate-800"
                       >
                         {areAllTargetVideosSelected(
-                          activeAdminPlaylist ? activeAdminPlaylist.videos : videos
+                          activeAdminPlaylist ? activeAdminPlaylist.videos : classFilteredVideos
                         )
                           ? 'Deselect All'
                           : `Select All (${
-                              (activeAdminPlaylist ? activeAdminPlaylist.videos : videos).length
+                              (activeAdminPlaylist ? activeAdminPlaylist.videos : classFilteredVideos).length
                             })`}
                       </button>
                       {selectedVideoIds.length > 0 && (
@@ -2238,6 +2471,20 @@ const AdminSubjectPage = () => {
                         );
                       })}
                     </div>
+                  </div>
+                ) : classFilteredVideos.length === 0 ? (
+                  <div className="rounded-3xl border border-dashed border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a]/70 p-10 text-center space-y-2">
+                    <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-500 flex items-center justify-center mx-auto">
+                      <Video className="w-5 h-5" />
+                    </div>
+                    <h4 className="text-sm font-black text-slate-700 dark:text-slate-200">
+                      No video lectures for {selectedClass}
+                    </h4>
+                    <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 max-w-md mx-auto">
+                      {videos.length > 0
+                        ? `Select another class tab above to view videos assigned to other classes.`
+                        : `Upload a video lecture for ${currentSubject} (${selectedClass}) to get started.`}
+                    </p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -2397,7 +2644,7 @@ const AdminSubjectPage = () => {
                 <div className="p-6 border-b border-slate-100 dark:border-indigo-950/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} Database</span>
+                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} • {selectedClass} Database</span>
                       <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
                         Lectures Inventory Database
                       </h3>
@@ -2588,7 +2835,7 @@ const AdminSubjectPage = () => {
                       ) : (
                         <tr>
                           <td colSpan="7" className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10">
-                            <span>No lectures found matching current filters.</span>
+                            <span>No lectures found for {selectedClass} matching current filters.</span>
                           </td>
                         </tr>
                       )}
@@ -2645,11 +2892,13 @@ const AdminSubjectPage = () => {
               exit={{ opacity: 0, y: -10 }}
               className="space-y-6"
             >
+              {renderClassTabsBar(quizClassOptions, quizClassCounts, 'quiz(zes)')}
+
               <div className="rounded-3xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas overflow-hidden">
                 <div className="p-6 border-b border-slate-100 dark:border-indigo-950/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} Database</span>
+                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} • {selectedClass} Database</span>
                       <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
                         Quiz Assessments Database
                       </h3>
@@ -2789,7 +3038,7 @@ const AdminSubjectPage = () => {
                       ) : (
                         <tr>
                           <td colSpan="8" className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10">
-                            <span>No exam quizzes found matching current filters.</span>
+                            <span>No exam quizzes found for {selectedClass} matching current filters.</span>
                           </td>
                         </tr>
                       )}
@@ -2846,11 +3095,13 @@ const AdminSubjectPage = () => {
               exit={{ opacity: 0, y: -10 }}
               className="space-y-6"
             >
+              {renderClassTabsBar(materialClassOptions, materialClassCounts, 'material(s)')}
+
               <div className="rounded-3xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas overflow-hidden">
                 <div className="p-6 border-b border-slate-100 dark:border-indigo-950/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} Database</span>
+                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} • {selectedClass} Database</span>
                       <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
                         Study Materials Database
                       </h3>
@@ -2982,7 +3233,7 @@ const AdminSubjectPage = () => {
                       ) : (
                         <tr>
                           <td colSpan="4" className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10">
-                            <span>No materials found matching current filters.</span>
+                            <span>No study materials found for {selectedClass} matching current filters.</span>
                           </td>
                         </tr>
                       )}
