@@ -1,0 +1,730 @@
+/* ==========================================================
+   Global Styled Confirmation Dialog & Toast Banner System
+   Responsive for both Mobile (bottom-sheet / top-banner)
+   and Desktop (centered modal / top-right floating toast)
+   ========================================================== */
+
+.lp-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(15, 23, 42, 0.52);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: lp-fade-in 0.2s ease-out forwards;
+}
+
+.lp-dialog-card {
+  position: relative;
+  width: 100%;
+  max-width: 440px;
+  background: #ffffff;
+  color: #1e293b;
+  border-radius: 24px;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow:
+    0 24px 48px -12px rgba(15, 23, 42, 0.24),
+    0 8px 20px -8px rgba(15, 23, 42, 0.12);
+  overflow: hidden;
+  animation: lp-dialog-pop 0.24s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.dark .lp-dialog-card {
+  background: #0f172a;
+  color: #f1f5f9;
+  border-color: rgba(51, 65, 85, 0.7);
+  box-shadow:
+    0 24px 48px -12px rgba(0, 0, 0, 0.55),
+    0 8px 20px -8px rgba(0, 0, 0, 0.35);
+}
+
+/* Mobile drag handle (hidden on desktop) */
+.lp-dialog-handle {
+  display: none;
+}
+
+/* Top semantic accent bar */
+.lp-dialog-accent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+}
+
+.lp-dialog-accent--danger {
+  background: linear-gradient(90deg, #ef4444, #f43f5e, #e11d48);
+}
+
+.lp-dialog-accent--warning {
+  background: linear-gradient(90deg, #f59e0b, #fb923c);
+}
+
+.lp-dialog-accent--success {
+  background: linear-gradient(90deg, #10b981, #14b8a6);
+}
+
+.lp-dialog-accent--info {
+  background: linear-gradient(90deg, #4f46e5, #7c3aed);
+}
+
+.lp-dialog-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.lp-dialog-close:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.dark .lp-dialog-close:hover {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+.lp-dialog-close:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
+
+.lp-dialog-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 28px 24px 20px;
+}
+
+.lp-dialog-icon {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+}
+
+.lp-dialog-icon--danger {
+  background: #fff1f2;
+  color: #e11d48;
+  border-color: #ffe4e6;
+}
+
+.dark .lp-dialog-icon--danger {
+  background: rgba(159, 18, 57, 0.25);
+  color: #fb7185;
+  border-color: rgba(159, 18, 57, 0.45);
+}
+
+.lp-dialog-icon--warning {
+  background: #fffbeb;
+  color: #d97706;
+  border-color: #fef3c7;
+}
+
+.dark .lp-dialog-icon--warning {
+  background: rgba(146, 64, 14, 0.25);
+  color: #fbbf24;
+  border-color: rgba(146, 64, 14, 0.45);
+}
+
+.lp-dialog-icon--success {
+  background: #ecfdf5;
+  color: #059669;
+  border-color: #d1fae5;
+}
+
+.dark .lp-dialog-icon--success {
+  background: rgba(6, 95, 70, 0.25);
+  color: #34d399;
+  border-color: rgba(6, 95, 70, 0.45);
+}
+
+.lp-dialog-icon--info {
+  background: #eef2ff;
+  color: #4f46e5;
+  border-color: #e0e7ff;
+}
+
+.dark .lp-dialog-icon--info {
+  background: rgba(55, 48, 163, 0.28);
+  color: #a5b4fc;
+  border-color: rgba(79, 70, 229, 0.4);
+}
+
+.lp-dialog-content {
+  min-width: 0;
+  flex: 1;
+  padding-right: 22px;
+}
+
+.lp-dialog-title {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.35;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #0f172a;
+}
+
+.dark .lp-dialog-title {
+  color: #f8fafc;
+}
+
+.lp-dialog-message {
+  margin: 8px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  font-weight: 500;
+  color: #475569;
+  word-wrap: break-word;
+}
+
+.dark .lp-dialog-message {
+  color: #cbd5e1;
+}
+
+.lp-dialog-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 24px 22px;
+  background: #f8fafc;
+  border-top: 1px solid #f1f5f9;
+}
+
+.dark .lp-dialog-footer {
+  background: rgba(15, 23, 42, 0.75);
+  border-top-color: #1e293b;
+}
+
+.lp-dialog-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition:
+    transform 0.12s ease,
+    background-color 0.16s ease,
+    box-shadow 0.16s ease,
+    border-color 0.16s ease,
+    color 0.16s ease;
+  white-space: nowrap;
+}
+
+.lp-dialog-btn:active {
+  transform: scale(0.97);
+}
+
+.lp-dialog-btn:focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
+
+.lp-dialog-btn--cancel {
+  background: #ffffff;
+  color: #475569;
+  border-color: #cbd5e1;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.lp-dialog-btn--cancel:hover {
+  background: #f1f5f9;
+  color: #1e293b;
+  border-color: #94a3b8;
+}
+
+.dark .lp-dialog-btn--cancel {
+  background: #1e293b;
+  color: #e2e8f0;
+  border-color: #334155;
+}
+
+.dark .lp-dialog-btn--cancel:hover {
+  background: #334155;
+}
+
+.lp-dialog-btn--danger {
+  background: linear-gradient(135deg, #e11d48, #dc2626);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -4px rgba(225, 29, 72, 0.42);
+}
+
+.lp-dialog-btn--danger:hover {
+  background: linear-gradient(135deg, #be123c, #b91c1c);
+  box-shadow: 0 8px 20px -4px rgba(225, 29, 72, 0.5);
+}
+
+.lp-dialog-btn--warning {
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -4px rgba(234, 88, 12, 0.38);
+}
+
+.lp-dialog-btn--warning:hover {
+  background: linear-gradient(135deg, #d97706, #c2410c);
+}
+
+.lp-dialog-btn--success {
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -4px rgba(16, 185, 129, 0.4);
+}
+
+.lp-dialog-btn--success:hover {
+  background: linear-gradient(135deg, #059669, #047857);
+}
+
+.lp-dialog-btn--info {
+  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  color: #ffffff;
+  box-shadow: 0 6px 16px -4px rgba(79, 70, 229, 0.42);
+}
+
+.lp-dialog-btn--info:hover {
+  background: linear-gradient(135deg, #4338ca, #4f46e5);
+}
+
+/* ==========================================================
+   Floating Toast / Alert Banner Stack
+   ========================================================== */
+
+.lp-toast-stack {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 10060;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(400px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.lp-toast {
+  position: relative;
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 14px 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid #e2e8f0;
+  box-shadow:
+    0 16px 32px -10px rgba(15, 23, 42, 0.16),
+    0 4px 10px -2px rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+  overflow: hidden;
+  animation: lp-toast-in-desktop 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.lp-toast--closing {
+  animation: lp-toast-out 0.2s ease-in forwards;
+}
+
+.dark .lp-toast {
+  background: rgba(15, 23, 42, 0.95);
+  border-color: rgba(51, 65, 85, 0.8);
+  color: #f8fafc;
+}
+
+.lp-toast--success {
+  border-left: 4px solid #10b981;
+}
+
+.lp-toast--error {
+  border-left: 4px solid #ef4444;
+}
+
+.lp-toast--warning {
+  border-left: 4px solid #f59e0b;
+}
+
+.lp-toast--info {
+  border-left: 4px solid #4f46e5;
+}
+
+.lp-toast-icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.lp-toast--success .lp-toast-icon {
+  background: #ecfdf5;
+  color: #059669;
+}
+
+.lp-toast--error .lp-toast-icon {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.lp-toast--warning .lp-toast-icon {
+  background: #fffbeb;
+  color: #d97706;
+}
+
+.lp-toast--info .lp-toast-icon {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.dark .lp-toast--success .lp-toast-icon {
+  background: rgba(6, 95, 70, 0.3);
+  color: #34d399;
+}
+
+.dark .lp-toast--error .lp-toast-icon {
+  background: rgba(153, 27, 27, 0.3);
+  color: #f87171;
+}
+
+.dark .lp-toast--warning .lp-toast-icon {
+  background: rgba(146, 64, 14, 0.3);
+  color: #fbbf24;
+}
+
+.dark .lp-toast--info .lp-toast-icon {
+  background: rgba(55, 48, 163, 0.32);
+  color: #a5b4fc;
+}
+
+.lp-toast-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.lp-toast-title {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.lp-toast--success .lp-toast-title {
+  color: #047857;
+}
+
+.lp-toast--error .lp-toast-title {
+  color: #b91c1c;
+}
+
+.lp-toast--warning .lp-toast-title {
+  color: #b45309;
+}
+
+.lp-toast--info .lp-toast-title {
+  color: #4338ca;
+}
+
+.dark .lp-toast--success .lp-toast-title {
+  color: #6ee7b7;
+}
+
+.dark .lp-toast--error .lp-toast-title {
+  color: #fca5a5;
+}
+
+.dark .lp-toast--warning .lp-toast-title {
+  color: #fcd34d;
+}
+
+.dark .lp-toast--info .lp-toast-title {
+  color: #c7d2fe;
+}
+
+.lp-toast-message {
+  margin: 3px 0 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  font-weight: 600;
+  color: #334155;
+  word-wrap: break-word;
+}
+
+.dark .lp-toast-message {
+  color: #e2e8f0;
+}
+
+.lp-toast-close {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.lp-toast-close:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.dark .lp-toast-close:hover {
+  background: #1e293b;
+  color: #f1f5f9;
+}
+
+.lp-toast-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(148, 163, 184, 0.18);
+  overflow: hidden;
+}
+
+.lp-toast-progress-bar {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  animation: lp-toast-progress linear forwards;
+}
+
+.lp-toast:hover .lp-toast-progress-bar {
+  animation-play-state: paused;
+}
+
+.lp-toast--success .lp-toast-progress-bar {
+  background: #10b981;
+}
+
+.lp-toast--error .lp-toast-progress-bar {
+  background: #ef4444;
+}
+
+.lp-toast--warning .lp-toast-progress-bar {
+  background: #f59e0b;
+}
+
+.lp-toast--info .lp-toast-progress-bar {
+  background: #4f46e5;
+}
+
+/* ==========================================================
+   Mobile Responsive Mode (< 640px)
+   Bottom-sheet confirmation dialog + full-width top banners
+   ========================================================== */
+
+@media (max-width: 639px) {
+  .lp-dialog-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .lp-dialog-card {
+    max-width: 100%;
+    border-radius: 26px 26px 0 0;
+    border-bottom: none;
+    border-left: none;
+    border-right: none;
+    animation: lp-dialog-sheet-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .lp-dialog-handle {
+    display: block;
+    width: 40px;
+    height: 4px;
+    border-radius: 9999px;
+    background: #cbd5e1;
+    margin: 12px auto 0;
+  }
+
+  .dark .lp-dialog-handle {
+    background: #334155;
+  }
+
+  .lp-dialog-close {
+    top: 14px;
+    right: 12px;
+    width: 36px;
+    height: 36px;
+  }
+
+  .lp-dialog-body {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+    padding: 18px 20px 20px;
+  }
+
+  .lp-dialog-content {
+    padding-right: 0;
+    width: 100%;
+  }
+
+  .lp-dialog-icon {
+    width: 54px;
+    height: 54px;
+    border-radius: 18px;
+  }
+
+  .lp-dialog-title {
+    font-size: 1.1rem;
+  }
+
+  .lp-dialog-message {
+    font-size: 0.9rem;
+    max-width: 34ch;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .lp-dialog-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 10px;
+    padding: 14px 18px calc(18px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .lp-dialog-btn {
+    width: 100%;
+    min-height: 48px;
+    font-size: 0.92rem;
+    border-radius: 14px;
+  }
+
+  .lp-toast-stack {
+    top: max(12px, env(safe-area-inset-top, 0px));
+    left: 12px;
+    right: 12px;
+    width: auto;
+    gap: 8px;
+  }
+
+  .lp-toast {
+    padding: 13px 12px 15px;
+    border-radius: 14px;
+    animation: lp-toast-in-mobile 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .lp-toast-close {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* ==========================================================
+   Keyframes
+   ========================================================== */
+
+@keyframes lp-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes lp-dialog-pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lp-dialog-sheet-up {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lp-toast-in-desktop {
+  from {
+    opacity: 0;
+    transform: translateX(24px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes lp-toast-in-mobile {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes lp-toast-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+}
+
+@keyframes lp-toast-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-dialog-overlay,
+  .lp-dialog-card,
+  .lp-toast,
+  .lp-toast--closing,
+  .lp-toast-progress-bar {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

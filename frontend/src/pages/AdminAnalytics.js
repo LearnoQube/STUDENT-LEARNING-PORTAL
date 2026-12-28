@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useDialog } from '../context/DialogContext';
 import { quizAPI, getApiUrl } from '../services/api';
 import { formatSubmissionDate } from '../utils/dateHelper';
 import RichQuizContent from '../components/RichQuizContent';
@@ -16,6 +17,7 @@ const AdminAnalytics = () => {
   const [selectedAttemptId, setSelectedAttemptId] = useState(null);
   const [loading, setLoading] = useState(true);
   const { user, logout } = useAuth();
+  const { showAlert, showConfirm } = useDialog();
   const navigate = useNavigate();
 
   const handleLogout = () => {
@@ -58,14 +60,21 @@ const AdminAnalytics = () => {
   };
 
   const handleDeleteAttempt = async (attemptId) => {
-    if (window.confirm('Are you sure you want to delete this attempt? The student will be able to retake the quiz.')) {
+    const confirmed = await showConfirm({
+      title: 'Delete Quiz Attempt?',
+      message: 'Are you sure you want to delete this attempt? The student will be able to retake the quiz.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (confirmed) {
       try {
         await quizAPI.deleteAttempt(attemptId);
         fetchQuizAttempts(selectedQuizId);
         setSelectedAttemptId(null);
-        alert('Attempt deleted. Student can now retake.');
+        showAlert('Attempt deleted. Student can now retake.', 'success');
       } catch (err) {
-        alert('Failed to delete attempt');
+        showAlert('Failed to delete attempt', 'error');
       }
     }
   };

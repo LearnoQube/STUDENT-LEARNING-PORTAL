@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useDialog } from '../context/DialogContext';
 import AdminLayout from '../layouts/AdminLayout';
 import { analyticsAPI, userAPI, videoAPI, liveClassAPI, getApiUrl } from '../services/api';
 import { 
@@ -118,6 +119,7 @@ const AdminSubjectPage = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
+  const { showAlert, showConfirm } = useDialog();
 
   // Reactive Theme Accent state
   const [themeAccent, setThemeAccent] = useState(() => localStorage.getItem('admin_theme_accent') || 'purple');
@@ -386,7 +388,14 @@ const AdminSubjectPage = () => {
   };
 
   const handleDeleteQuiz = async (quizId) => {
-    if (!window.confirm('Are you sure you want to delete this quiz? This action cannot be undone.')) {
+    const confirmed = await showConfirm({
+      title: 'Delete Quiz?',
+      message: 'Are you sure you want to delete this quiz? This action cannot be undone.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     try {
@@ -399,10 +408,10 @@ const AdminSubjectPage = () => {
       if (!response.ok) {
         throw new Error('Failed to delete quiz');
       }
-      alert('Quiz deleted successfully');
+      showAlert('Quiz deleted successfully', 'success');
       loadRealQuizzes(); // Refresh the list
     } catch (error) {
-      alert('Error deleting quiz: ' + error.message);
+      showAlert('Error deleting quiz: ' + error.message, 'error');
     }
   };
 
@@ -420,7 +429,7 @@ const AdminSubjectPage = () => {
       const data = await response.json();
       setViewingQuizQuestions(data);
     } catch (error) {
-      alert('Error loading quiz details: ' + error.message);
+      showAlert('Error loading quiz details: ' + error.message, 'error');
     } finally {
       setLoadingQuestions(false);
     }
@@ -481,7 +490,7 @@ const AdminSubjectPage = () => {
       setSelectedAttemptForResponse(attempt);
       setShowResponseModal(true);
     } catch (e) {
-      alert("Error loading response details: " + e.message);
+      showAlert('Error loading response details: ' + e.message, 'error');
     } finally {
       setLoadingResponseDetail(false);
     }
@@ -513,7 +522,7 @@ const AdminSubjectPage = () => {
       }));
       loadRealQuizzes();
     } catch (err) {
-      alert('Error updating solutions release: ' + err.message);
+      showAlert('Error updating solutions release: ' + err.message, 'error');
     } finally {
       setUpdatingSolutionRelease(false);
     }
@@ -544,14 +553,21 @@ const AdminSubjectPage = () => {
         )
       );
     } catch (err) {
-      alert('Error updating student solution access: ' + err.message);
+      showAlert('Error updating student solution access: ' + err.message, 'error');
     } finally {
       setUpdatingStudentSolutionId(null);
     }
   };
 
   const handleResetAttempt = async (attemptId) => {
-    if (!window.confirm('Are you sure you want to reset this student\'s attempt? This will permanently delete their score and answers, allowing them to retake the quiz.')) {
+    const confirmed = await showConfirm({
+      title: 'Reset Student Attempt?',
+      message: "Are you sure you want to reset this student's attempt? This will permanently delete their score and answers, allowing them to retake the quiz.",
+      confirmText: 'Yes, Reset',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     setResettingAttemptId(attemptId);
@@ -563,7 +579,7 @@ const AdminSubjectPage = () => {
         }
       });
       if (response.ok) {
-        alert('Student attempt reset successfully.');
+        showAlert('Student attempt reset successfully.', 'success');
         // Refresh attempts within the modal
         if (modalQuiz) {
           const res = await fetch(`${getApiUrl()}/quizzes/${modalQuiz.id}/all-attempts`, {
@@ -586,10 +602,10 @@ const AdminSubjectPage = () => {
         loadRealQuizzes();
       } else {
         const errData = await response.json();
-        alert('Error resetting attempt: ' + (errData.error || 'Failed response'));
+        showAlert('Error resetting attempt: ' + (errData.error || 'Failed response'), 'error');
       }
     } catch (err) {
-      alert('Error resetting attempt: ' + err.message);
+      showAlert('Error resetting attempt: ' + err.message, 'error');
     } finally {
       setResettingAttemptId(null);
     }
@@ -656,7 +672,14 @@ const AdminSubjectPage = () => {
   const handleBulkDeleteVideos = async () => {
     if (selectedVideoIds.length === 0 || deletingBulkVideos) return;
     const count = selectedVideoIds.length;
-    if (!window.confirm(`Are you sure you want to delete ${count} selected video(s)? This action cannot be undone.`)) {
+    const confirmed = await showConfirm({
+      title: 'Delete Selected Videos?',
+      message: `Are you sure you want to delete ${count} selected video(s)? This action cannot be undone.`,
+      confirmText: `Delete ${count} Video${count > 1 ? 's' : ''}`,
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     setDeletingBulkVideos(true);
@@ -664,10 +687,10 @@ const AdminSubjectPage = () => {
       const res = await videoAPI.bulkDeleteVideos(selectedVideoIds);
       setSelectedVideoIds([]);
       setVideoPage(1);
-      alert(res.data?.message || `${count} video(s) deleted successfully`);
+      showAlert(res.data?.message || `${count} video(s) deleted successfully`, 'success');
       await loadRealVideos();
     } catch (error) {
-      alert('Error deleting selected videos: ' + (error.response?.data?.error || error.message));
+      showAlert('Error deleting selected videos: ' + (error.response?.data?.error || error.message), 'error');
     } finally {
       setDeletingBulkVideos(false);
     }
@@ -693,7 +716,7 @@ const AdminSubjectPage = () => {
       }
       loadRealVideos();
     } catch (error) {
-      alert('Error updating visibility: ' + error.message);
+      showAlert('Error updating visibility: ' + error.message, 'error');
     }
   };
 
@@ -717,12 +740,19 @@ const AdminSubjectPage = () => {
       }
       loadRealQuizzes();
     } catch (error) {
-      alert('Error updating visibility: ' + error.message);
+      showAlert('Error updating visibility: ' + error.message, 'error');
     }
   };
 
   const handleDeleteVideo = async (videoId) => {
-    if (!window.confirm('Are you sure you want to delete this video? This action cannot be undone.')) {
+    const confirmed = await showConfirm({
+      title: 'Delete Video?',
+      message: 'Are you sure you want to delete this video? This action cannot be undone.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     try {
@@ -736,10 +766,10 @@ const AdminSubjectPage = () => {
         throw new Error('Failed to delete video');
       }
       setSelectedVideoIds((prev) => prev.filter((id) => id !== videoId));
-      alert('Video deleted successfully');
+      showAlert('Video deleted successfully', 'success');
       loadRealVideos();
     } catch (error) {
-      alert('Error deleting video: ' + error.message);
+      showAlert('Error deleting video: ' + error.message, 'error');
     }
   };
 
@@ -793,12 +823,19 @@ const AdminSubjectPage = () => {
       }
       loadRealMaterials();
     } catch (error) {
-      alert('Error updating visibility: ' + error.message);
+      showAlert('Error updating visibility: ' + error.message, 'error');
     }
   };
 
   const handleDeleteMaterial = async (materialId) => {
-    if (!window.confirm('Are you sure you want to delete this material? This action cannot be undone.')) {
+    const confirmed = await showConfirm({
+      title: 'Delete Material?',
+      message: 'Are you sure you want to delete this material? This action cannot be undone.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     try {
@@ -811,10 +848,10 @@ const AdminSubjectPage = () => {
       if (!response.ok) {
         throw new Error('Failed to delete material');
       }
-      alert('Material deleted successfully');
+      showAlert('Material deleted successfully', 'success');
       loadRealMaterials();
     } catch (error) {
-      alert('Error deleting material: ' + error.message);
+      showAlert('Error deleting material: ' + error.message, 'error');
     }
   };
 
@@ -1045,11 +1082,11 @@ const AdminSubjectPage = () => {
   const handleAddVideoSubmit = async (e) => {
     e.preventDefault();
     if (!videoTitle.trim() || !videoUrl.trim() || !videoChapter.trim()) {
-      alert('Please fill in Title, YouTube Video Link, and Chapter fields.');
+      showAlert('Please fill in Title, YouTube Video Link, and Chapter fields.', 'warning');
       return;
     }
     if (!videoClasses || videoClasses.length === 0) {
-      alert('Please select at least one class.');
+      showAlert('Please select at least one class.', 'warning');
       return;
     }
     try {
@@ -1071,7 +1108,7 @@ const AdminSubjectPage = () => {
         })
       });
       if (response.ok) {
-        alert('Video uploaded successfully!');
+        showAlert('Video uploaded successfully!', 'success');
         setIsAddVideoOpen(false);
         // Reset Form Fields
         setVideoTitle('');
@@ -1085,26 +1122,26 @@ const AdminSubjectPage = () => {
         loadRealVideos();
       } else {
         const errData = await response.json();
-        alert('Failed to upload video: ' + (errData.error || 'Server error'));
+        showAlert('Failed to upload video: ' + (errData.error || 'Server error'), 'error');
       }
     } catch (error) {
-      alert('Error uploading video: ' + error.message);
+      showAlert('Error uploading video: ' + error.message, 'error');
     }
   };
 
   const handleAddMaterialSubmit = async (e) => {
     e.preventDefault();
     if (!materialTitle.trim() || !materialChapter.trim() || !materialDriveUrl.trim()) {
-      alert('Please fill in Title, Google Drive Link, and Chapter fields.');
+      showAlert('Please fill in Title, Google Drive Link, and Chapter fields.', 'warning');
       return;
     }
     const driveCheck = validateGoogleDriveUrl(materialDriveUrl);
     if (!driveCheck.valid) {
-      alert(driveCheck.error);
+      showAlert(driveCheck.error, 'warning');
       return;
     }
     if (!materialClasses || materialClasses.length === 0) {
-      alert('Please select at least one class.');
+      showAlert('Please select at least one class.', 'warning');
       return;
     }
     try {
@@ -1127,7 +1164,7 @@ const AdminSubjectPage = () => {
         })
       });
       if (response.ok) {
-        alert('Material uploaded successfully!');
+        showAlert('Material uploaded successfully!', 'success');
         setIsAddMaterialOpen(false);
         // Reset Form Fields
         setMaterialTitle('');
@@ -1139,10 +1176,10 @@ const AdminSubjectPage = () => {
         loadRealMaterials();
       } else {
         const errData = await response.json();
-        alert('Failed to upload material: ' + (errData.error || 'Server error'));
+        showAlert('Failed to upload material: ' + (errData.error || 'Server error'), 'error');
       }
     } catch (error) {
-      alert('Error uploading material: ' + error.message);
+      showAlert('Error uploading material: ' + error.message, 'error');
     }
   };
 
@@ -1156,10 +1193,10 @@ const AdminSubjectPage = () => {
       try {
         await userAPI.deleteUser(studentToDelete.id);
         setStudents(prev => prev.filter(s => s.id !== studentToDelete.id));
-        alert(`Student "${studentToDelete.name}" has been successfully removed.`);
+        showAlert(`Student "${studentToDelete.name}" has been successfully removed.`, 'success');
       } catch (error) {
         console.error('Failed to delete student:', error);
-        alert(error.response?.data?.error || 'Failed to remove student. Please try again.');
+        showAlert(error.response?.data?.error || 'Failed to remove student. Please try again.', 'error');
       } finally {
         setIsDeleteOpen(false);
         setStudentToDelete(null);
@@ -1176,7 +1213,7 @@ const AdminSubjectPage = () => {
   const handleAddQuizSubmit = async (e) => {
     e.preventDefault();
     if (!quizTitle.trim() || !quizChapter.trim()) {
-      alert('Please fill in Title and Chapter fields.');
+      showAlert('Please fill in Title and Chapter fields.', 'warning');
       return;
     }
     try {
@@ -1200,7 +1237,7 @@ const AdminSubjectPage = () => {
         })
       });
       if (response.ok) {
-        alert('Quiz created and published successfully!');
+        showAlert('Quiz created and published successfully!', 'success');
         // Reload real quizzes list
         loadRealQuizzes();
         // Reset Quiz Fields
@@ -1214,10 +1251,10 @@ const AdminSubjectPage = () => {
         ]);
       } else {
         const errData = await response.json();
-        alert('Failed to create quiz: ' + (errData.error || 'Server error'));
+        showAlert('Failed to create quiz: ' + (errData.error || 'Server error'), 'error');
       }
     } catch (error) {
-      alert('Error creating quiz: ' + error.message);
+      showAlert('Error creating quiz: ' + error.message, 'error');
     }
   };
 
@@ -1239,7 +1276,7 @@ const AdminSubjectPage = () => {
 
   const handleRemoveQuestionRow = (index) => {
     if (questionsList.length === 1) {
-      alert('You must provide at least one question inside a quiz.');
+      showAlert('You must provide at least one question inside a quiz.', 'warning');
       return;
     }
     setQuestionsList(prev => prev.filter((_, i) => i !== index));
@@ -3180,7 +3217,7 @@ const AdminSubjectPage = () => {
                     setPlaylistInitialUrl('');
                   }}
                   onSuccess={(res) => {
-                    alert(res.message || 'Playlist videos imported successfully!');
+                    showAlert(res.message || 'Playlist videos imported successfully!', 'success');
                     setIsAddVideoOpen(false);
                     setVideoUploadMode('single');
                     setPlaylistInitialUrl('');
@@ -3468,13 +3505,13 @@ const AdminSubjectPage = () => {
               initial={{ opacity: 0, scale: 0.95, y: 15 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-900 shadow-2xl max-w-sm w-full p-6 relative overflow-hidden text-slate-805 dark:text-slate-200"
+              className="bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-900 shadow-2xl max-w-sm w-full p-6 relative overflow-hidden text-slate-800 dark:text-slate-200"
             >
               <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-rose-500 to-red-600" />
               
               <div className="flex flex-col items-center text-center space-y-4 py-4">
-                <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/20 text-rose-550 border border-rose-100 dark:border-rose-900/30 flex items-center justify-center shadow-sm">
-                  <AlertTriangle className="w-6 h-6 stroke-[1.5]" />
+                <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400 border border-rose-100 dark:border-rose-900/30 flex items-center justify-center shadow-sm">
+                  <AlertTriangle className="w-6 h-6 stroke-[1.75]" />
                 </div>
                 <div>
                   <h3 className="font-black text-slate-850 dark:text-slate-100 text-sm tracking-wide font-sans">Delete Student Confirmation</h3>
@@ -3484,18 +3521,18 @@ const AdminSubjectPage = () => {
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-900 flex items-center justify-center gap-3">
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-900 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-center gap-2.5 sm:gap-3">
                 <button
                   type="button"
                   onClick={() => { setIsDeleteOpen(false); setStudentToDelete(null); }}
-                  className="py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-555 hover:bg-slate-50 dark:hover:bg-slate-900 text-[11px] font-bold"
+                  className="w-full sm:w-auto py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-900 text-xs font-bold transition-colors duration-150"
                 >
                   Cancel, Keep
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirmDelete}
-                  className="py-2.5 px-5 rounded-xl bg-gradient-to-r from-red-650 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-md shadow-rose-600/10 transition-colors duration-150 text-[11px] font-bold"
+                  className="w-full sm:w-auto py-2.5 px-5 rounded-xl bg-rose-600 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-md shadow-rose-600/20 transition-all duration-150 text-xs font-bold"
                 >
                   Yes, Remove
                 </button>

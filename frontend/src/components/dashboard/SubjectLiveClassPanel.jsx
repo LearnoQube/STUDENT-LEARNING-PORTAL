@@ -24,6 +24,7 @@ import {
   Video
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useDialog } from '../../context/DialogContext';
 
 const VISIBILITY_OPTIONS = [
   { value: 'Public', label: 'Public (All Students)' },
@@ -47,6 +48,7 @@ const createInitialForm = () => ({
 });
 
 const SubjectLiveClassPanel = ({ subject, onActiveCountChange }) => {
+  const { showConfirm } = useDialog();
   const displaySubject = formatSubjectLabel(subject);
 
   const [liveClasses, setLiveClasses] = useState([]);
@@ -166,7 +168,14 @@ const SubjectLiveClassPanel = ({ subject, onActiveCountChange }) => {
   };
 
   const handleDelete = async (item) => {
-    if (!window.confirm(`Delete live class "${item.title}"? Students will no longer see this link.`)) {
+    const confirmed = await showConfirm({
+      title: 'Delete Live Class?',
+      message: `Delete live class "${item.title}"? Students will no longer see this link.`,
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
     try {

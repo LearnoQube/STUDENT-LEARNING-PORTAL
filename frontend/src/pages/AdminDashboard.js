@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useDialog } from '../context/DialogContext';
 import { analyticsAPI, userAPI } from '../services/api';
 import AdminLayout from '../layouts/AdminLayout';
 import CustomSelect from '../components/dashboard/CustomSelect';
@@ -103,6 +104,7 @@ const MOBILE_SUBJECT_LABELS = {
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
+  const { showAlert, showConfirm } = useDialog();
   // Core filter states (Dashboard table remains static from sidebar subject clicks)
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -213,7 +215,14 @@ const AdminDashboard = () => {
 
   // Delete Action Handler
   const handleDeleteStudent = async (studentId, studentName) => {
-    if (window.confirm(`Are you sure you want to remove student "${studentName}"? This action cannot be undone.`)) {
+    const confirmed = await showConfirm({
+      title: 'Remove Student?',
+      message: `Are you sure you want to remove student "${studentName}"? This action cannot be undone.`,
+      confirmText: 'Yes, Remove',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (confirmed) {
       if (isRealBackend) {
         try {
           await userAPI.deleteUser(studentId);
@@ -225,10 +234,10 @@ const AdminDashboard = () => {
               totalStudents: Math.max(0, prev.summary.totalStudents - 1)
             }
           }));
-          alert(`Student "${studentName}" has been successfully removed.`);
+          showAlert(`Student "${studentName}" has been successfully removed.`, 'success');
         } catch (error) {
           console.error('Failed to delete student:', error);
-          alert(error.response?.data?.error || 'Failed to remove student. Please try again.');
+          showAlert(error.response?.data?.error || 'Failed to remove student. Please try again.', 'error');
         }
       } else {
         // Fallback for mock/offline data
@@ -240,7 +249,7 @@ const AdminDashboard = () => {
             totalStudents: Math.max(0, prev.summary.totalStudents - 1)
           }
         }));
-        alert(`Student "${studentName}" has been successfully removed (mock state only).`);
+        showAlert(`Student "${studentName}" has been successfully removed (mock state only).`, 'success');
       }
     }
   };
@@ -259,7 +268,7 @@ const AdminDashboard = () => {
   const handleSaveStudent = async (e) => {
     e.preventDefault();
     if (!editName.trim() || !editEmail.trim()) {
-      alert('Please fill in name and email addresses.');
+      showAlert('Please fill in name and email addresses.', 'warning');
       return;
     }
 
@@ -275,7 +284,7 @@ const AdminDashboard = () => {
         
         if (response.data) {
           triggerRefresh();
-          alert('Student and subscription details updated successfully!');
+          showAlert('Student and subscription details updated successfully!', 'success');
         }
       } else {
         // Fallback for mock/offline data
@@ -296,12 +305,12 @@ const AdminDashboard = () => {
             return s;
           })
         }));
-        alert('Student details saved successfully (mock state only).');
+        showAlert('Student details saved successfully (mock state only).', 'success');
       }
       setEditingStudent(null);
     } catch (error) {
       console.error('Failed to update student subscription details:', error);
-      alert(error.response?.data?.error || 'Failed to update student subscription. Please try again.');
+      showAlert(error.response?.data?.error || 'Failed to update student subscription. Please try again.', 'error');
     }
   };
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useDialog } from '../context/DialogContext';
 import StudentLayout from '../layouts/StudentLayout';
 import PageHeader from '../components/layout/PageHeader';
 import { 
@@ -13,6 +14,7 @@ import { subscriptionAPI } from '../services/api';
 
 const Subscription = () => {
   const navigate = useNavigate();
+  const { showAlert } = useDialog();
 
   // Subscription states
   const [currentPlan, setCurrentPlan] = useState(() => localStorage.getItem('activePlan') || 'Free Trial');
@@ -94,7 +96,7 @@ const Subscription = () => {
 
   const handleConfirmPurchase = async () => {
     if (selectedSubjects.length === 0) {
-      alert('Please select at least one subject to proceed.');
+      showAlert('Please select at least one subject to proceed.', 'warning');
       return;
     }
     
@@ -120,7 +122,7 @@ const Subscription = () => {
       setCurrentPlan(selectedPlanName);
     } catch (err) {
       console.error('Failed to create subscription on backend:', err);
-      alert(err.response?.data?.error || err.message || 'Failed to complete subscription. Please try again.');
+      showAlert(err.response?.data?.error || err.message || 'Failed to complete subscription. Please try again.', 'error');
     }
   };
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useDialog } from '../context/DialogContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ClipboardList } from 'lucide-react';
 import { getApiUrl } from '../services/api';
@@ -9,6 +10,7 @@ import { renderFileToPageImages, hydrateExtractedVisualQuestions } from '../util
 import '../styles/AdminQuizzes.css';
 
 const AdminQuizzes = () => {
+  const { showAlert, showConfirm } = useDialog();
   const [activeTab, setActiveTab] = useState('create'); // 'create' or 'manage'
   const [uploadMode, setUploadMode] = useState('document'); // 'document' or 'manual'
   const [file, setFile] = useState(null);
@@ -101,7 +103,7 @@ const AdminQuizzes = () => {
       const data = await response.json();
       setViewingQuizQuestions(data);
     } catch (error) {
-      alert('Error loading quiz details: ' + error.message);
+      showAlert('Error loading quiz details: ' + error.message, 'error');
     } finally {
       setLoadingQuestions(false);
     }
@@ -130,7 +132,14 @@ const AdminQuizzes = () => {
   };
 
   const handleDeleteQuiz = async (quizId) => {
-    if (!window.confirm('Are you sure you want to delete this quiz? This action cannot be undone.')) {
+    const confirmed = await showConfirm({
+      title: 'Delete Quiz?',
+      message: 'Are you sure you want to delete this quiz? This action cannot be undone.',
+      confirmText: 'Yes, Delete',
+      cancelText: 'Cancel',
+      variant: 'danger'
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -191,7 +200,14 @@ const AdminQuizzes = () => {
   };
 
   const handleUnpublishQuiz = async (quizId) => {
-    if (!window.confirm('Are you sure you want to unpublish this quiz?')) {
+    const confirmed = await showConfirm({
+      title: 'Unpublish Quiz?',
+      message: 'Are you sure you want to unpublish this quiz?',
+      confirmText: 'Unpublish',
+      cancelText: 'Cancel',
+      variant: 'warning'
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -218,7 +234,14 @@ const AdminQuizzes = () => {
   };
 
   const handlePublishQuiz = async (quizId) => {
-    if (!window.confirm('Are you sure you want to publish this quiz?')) {
+    const confirmed = await showConfirm({
+      title: 'Publish Quiz?',
+      message: 'Are you sure you want to publish this quiz?',
+      confirmText: 'Publish',
+      cancelText: 'Cancel',
+      variant: 'success'
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -360,7 +383,14 @@ const AdminQuizzes = () => {
 
 
   const handleEnableForAllStudents = async (quizId) => {
-    if (!window.confirm('Are you sure you want to enable this quiz for all students?')) {
+    const confirmed = await showConfirm({
+      title: 'Enable for All Students?',
+      message: 'Are you sure you want to enable this quiz for all students?',
+      confirmText: 'Enable Quiz',
+      cancelText: 'Cancel',
+      variant: 'info'
+    });
+    if (!confirmed) {
       return;
     }
 
