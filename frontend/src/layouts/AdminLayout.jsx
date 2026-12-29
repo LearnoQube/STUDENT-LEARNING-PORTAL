@@ -72,7 +72,7 @@ const AdminLayout = ({
         <main
           ref={mainRef}
           data-scroll-container="true"
-          className="flex-grow min-h-0 overflow-y-auto p-4 md:p-8 max-w-7xl mx-auto w-full overflow-x-hidden"
+          className="flex-grow min-h-0 overflow-y-auto !px-3 !py-4 sm:!p-6 md:!p-8 max-w-7xl mx-auto w-full overflow-x-hidden"
         >
           <AnimatePresence mode="wait">
             <motion.div

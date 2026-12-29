@@ -291,7 +291,7 @@ const AdminQuizPerformance = () => {
 
   return (
     <AdminLayout>
-      <div className="w-full space-y-6 pb-8">
+      <div className="w-full space-y-4 sm:space-y-6 pb-8">
         {/* Top Back Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
@@ -315,12 +315,12 @@ const AdminQuizPerformance = () => {
         </div>
 
         {/* Full-Width Page Header Card */}
-        <div className="relative overflow-hidden rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-7 shadow-saas">
+        <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 !p-4 sm:!p-6 shadow-saas">
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-500 via-purple-500 to-cyan-500" />
 
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div className="space-y-2 min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-widest">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between !gap-3 lg:!gap-4">
+            <div className="space-y-1.5 sm:space-y-2 min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5 text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-widest">
                 <span>Admin Hub</span>
                 <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
                 <button
@@ -334,20 +334,20 @@ const AdminQuizPerformance = () => {
                 <span className="text-slate-600 dark:text-slate-300">Performance Overview</span>
               </div>
 
-              <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight font-sans">
+              <h1 className="text-lg sm:text-2xl md:text-3xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight leading-snug font-sans">
                 Student Performance Overview
               </h1>
 
-              <p className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide break-words">
+              <p className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide break-words">
                 Assessment: {quiz?.title || 'Loading assessment...'}
                 {quiz?.questions !== undefined ? ` (${quiz.questions} Qs)` : ''}
               </p>
             </div>
 
             {quiz && (
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
                 <span
-                  className={`px-3 py-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider ${
+                  className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl border text-[10px] sm:text-[11px] font-black uppercase tracking-wider ${
                     quiz.is_competitive
                       ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/40 text-amber-700 dark:text-amber-300'
                       : 'bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900/40 text-indigo-700 dark:text-indigo-300'
@@ -356,22 +356,22 @@ const AdminQuizPerformance = () => {
                   {quiz.is_competitive ? 'Competitive' : 'Normal'}
                 </span>
                 {quiz.chapter && (
-                  <span className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  <span className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] sm:text-[11px] font-bold text-slate-600 dark:text-slate-300">
                     Unit {quiz.chapter}
                   </span>
                 )}
                 {quiz.difficulty && (
-                  <span className="px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/40 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                  <span className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/40 text-[10px] sm:text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
                     {quiz.difficulty}
                   </span>
                 )}
                 {quiz.limit && (
-                  <span className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                  <span className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] sm:text-[11px] font-bold text-slate-600 dark:text-slate-300">
                     {quiz.limit}
                   </span>
                 )}
                 {quiz.passRate && (
-                  <span className="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                  <span className="px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-lg sm:rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-[10px] sm:text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
                     Pass: {quiz.passRate}
                   </span>
                 )}
@@ -382,59 +382,59 @@ const AdminQuizPerformance = () => {
 
         {/* Summary KPI Cards */}
         {!loading && !error && (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+          <div className="grid grid-cols-2 lg:grid-cols-4 !gap-2.5 sm:!gap-4">
+            <div className="!p-3.5 sm:!p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
               <div className="flex items-center justify-between text-slate-400">
                 <span className="text-[10px] font-black uppercase tracking-widest">Submitted</span>
-                <Users className="w-4 h-4 text-indigo-500" />
+                <Users className="w-4 h-4 text-indigo-500 shrink-0" />
               </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-slate-800 dark:text-slate-100 mt-2 font-mono">
+              <p className="text-xl sm:text-2xl font-extrabold text-slate-800 dark:text-slate-100 mt-1.5 font-mono">
                 {solutionsMeta.total_assigned > 0
                   ? `${solutionsMeta.submitted_count} / ${solutionsMeta.total_assigned}`
                   : summary.total}
               </p>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+              <p className="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-0.5 leading-snug">
                 {summary.total} attempt{summary.total === 1 ? '' : 's'} recorded
               </p>
             </div>
 
-            <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="!p-3.5 sm:!p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
               <div className="flex items-center justify-between text-slate-400">
-                <span className="text-[10px] font-black uppercase tracking-widest">Average Score</span>
-                <TrendingUp className="w-4 h-4 text-cyan-500" />
+                <span className="text-[10px] font-black uppercase tracking-widest">Avg Score</span>
+                <TrendingUp className="w-4 h-4 text-cyan-500 shrink-0" />
               </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-slate-800 dark:text-slate-100 mt-2 font-mono">
+              <p className="text-xl sm:text-2xl font-extrabold text-slate-800 dark:text-slate-100 mt-1.5 font-mono">
                 {summary.avgPct}%
               </p>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+              <p className="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-0.5 leading-snug">
                 Across submitted attempts
               </p>
             </div>
 
-            <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="!p-3.5 sm:!p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
               <div className="flex items-center justify-between text-slate-400">
                 <span className="text-[10px] font-black uppercase tracking-widest">Pass Rate</span>
-                <CheckCircle2 className="w-4 h-4 text-emerald-500" />
+                <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
               </div>
-              <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-2 font-mono">
+              <p className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1.5 font-mono">
                 {summary.passPct}%
               </p>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+              <p className="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-0.5 leading-snug">
                 {summary.passed} passed • {summary.failed} failed
               </p>
             </div>
 
-            <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
+            <div className="!p-3.5 sm:!p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
               <div className="flex items-center justify-between text-slate-400">
                 <span className="text-[10px] font-black uppercase tracking-widest">Solutions</span>
                 {unlockedGlobally ? (
-                  <Unlock className="w-4 h-4 text-emerald-500" />
+                  <Unlock className="w-4 h-4 text-emerald-500 shrink-0" />
                 ) : (
-                  <Lock className="w-4 h-4 text-amber-500" />
+                  <Lock className="w-4 h-4 text-amber-500 shrink-0" />
                 )}
               </div>
               <p
-                className={`text-lg sm:text-xl font-extrabold mt-2 ${
+                className={`text-lg sm:text-xl font-extrabold mt-1.5 ${
                   unlockedGlobally
                     ? 'text-emerald-600 dark:text-emerald-400'
                     : 'text-amber-600 dark:text-amber-400'
@@ -442,7 +442,7 @@ const AdminQuizPerformance = () => {
               >
                 {unlockedGlobally ? 'Unlocked' : 'Locked'}
               </p>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5">
+              <p className="text-[10px] sm:text-[11px] font-semibold text-slate-400 mt-0.5 leading-snug">
                 {solutionsMeta.solutions_released
                   ? 'Released globally'
                   : solutionsMeta.all_submitted
@@ -455,7 +455,7 @@ const AdminQuizPerformance = () => {
 
         {/* Solutions Release Control Bar */}
         {!loading && !error && (
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between !gap-3 sm:!gap-4 !p-4 sm:!p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
             <div className="flex items-start gap-3">
               <div
                 className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
@@ -492,7 +492,7 @@ const AdminQuizPerformance = () => {
               type="button"
               disabled={updatingSolutionRelease}
               onClick={handleToggleQuizSolutionsRelease}
-              className={`inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider border transition-all shrink-0 cursor-pointer disabled:opacity-50 ${
+              className={`inline-flex items-center justify-center gap-2 w-full sm:w-auto px-4 sm:px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider whitespace-nowrap border transition-all shrink-0 cursor-pointer disabled:opacity-50 ${
                 solutionsMeta.solutions_released
                   ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-300 hover:bg-amber-100'
                   : 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
@@ -514,10 +514,10 @@ const AdminQuizPerformance = () => {
         )}
 
         {/* Main Attempts Container */}
-        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-saas overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-saas overflow-hidden">
           {/* Toolbar */}
           {!loading && !error && attempts.length > 0 && (
-            <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="!p-3.5 sm:!p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
               <div className="relative flex-1 max-w-md">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -794,7 +794,7 @@ const AdminQuizPerformance = () => {
                   const formattedDate = formatSubmissionDate(attempt.submitted_at);
 
                   return (
-                    <div key={attempt.id} className="p-4 space-y-3">
+                    <div key={attempt.id} className="!p-3.5 space-y-2.5">
                       <div className="flex items-start justify-between gap-3">
                         <button
                           type="button"

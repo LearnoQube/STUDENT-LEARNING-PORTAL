@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomSelect from '../components/dashboard/CustomSelect';
+import DateTimePicker from '../components/dashboard/DateTimePicker';
 import MultiClassSelect, {
   formatClassSelection,
   STANDARD_CLASS_OPTIONS,
@@ -2925,20 +2926,22 @@ const AdminSubjectPage = () => {
             >
               {/* Separate Normal vs Competitive Quizzes Switcher */}
               <div className="rounded-2xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="inline-flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 w-full sm:w-auto">
+                <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 w-full sm:w-auto min-w-0">
                   <button
                     type="button"
                     onClick={() => handleSelectQuizTypeTab('normal')}
-                    className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-black tracking-wide transition-all duration-150 whitespace-nowrap ${
+                    className={`min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 rounded-lg text-xs font-black tracking-wide transition-all duration-150 whitespace-nowrap ${
                       quizTypeTab === 'normal'
                         ? 'bg-white dark:bg-slate-950 text-indigo-600 dark:text-indigo-400 shadow-sm border border-indigo-100 dark:border-indigo-900/40'
                         : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 border border-transparent'
                     }`}
                   >
                     <ClipboardList className="w-3.5 h-3.5 shrink-0" />
-                    <span>Normal Quizzes</span>
+                    <span className="truncate">
+                      Normal<span className="hidden sm:inline"> Quizzes</span>
+                    </span>
                     <span
-                      className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black ${
+                      className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black shrink-0 ${
                         quizTypeTab === 'normal'
                           ? 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300'
                           : 'bg-slate-200/80 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
@@ -2950,16 +2953,18 @@ const AdminSubjectPage = () => {
                   <button
                     type="button"
                     onClick={() => handleSelectQuizTypeTab('competitive')}
-                    className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-black tracking-wide transition-all duration-150 whitespace-nowrap ${
+                    className={`min-w-0 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2 rounded-lg text-xs font-black tracking-wide transition-all duration-150 whitespace-nowrap ${
                       quizTypeTab === 'competitive'
                         ? 'bg-white dark:bg-slate-950 text-amber-600 dark:text-amber-400 shadow-sm border border-amber-200/80 dark:border-amber-900/40'
                         : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 border border-transparent'
                     }`}
                   >
                     <Trophy className="w-3.5 h-3.5 shrink-0" />
-                    <span>Competitive Quizzes</span>
+                    <span className="truncate">
+                      Competitive<span className="hidden sm:inline"> Quizzes</span>
+                    </span>
                     <span
-                      className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black ${
+                      className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black shrink-0 ${
                         quizTypeTab === 'competitive'
                           ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300'
                           : 'bg-slate-200/80 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
@@ -4121,12 +4126,15 @@ const AdminSubjectPage = () => {
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="datetime-local"
-                        value={examStartInput}
-                        onChange={(e) => setExamStartInput(e.target.value)}
-                        className="flex-1 min-w-[210px] px-3 py-2 rounded-xl border border-amber-200 dark:border-amber-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-semibold focus:outline-none focus:border-amber-500"
-                      />
+                      <div className="flex-1 min-w-[230px]">
+                        <DateTimePicker
+                          value={examStartInput}
+                          onChange={setExamStartInput}
+                          placeholder="Select exam start date & time"
+                          accent="amber"
+                          className="border-amber-200 dark:border-amber-800 py-2"
+                        />
+                      </div>
                       <button
                         type="button"
                         disabled={savingExamStart || !examStartInput}
@@ -4159,12 +4167,15 @@ const AdminSubjectPage = () => {
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        type="datetime-local"
-                        value={slotDeadlineInput}
-                        onChange={(e) => setSlotDeadlineInput(e.target.value)}
-                        className="flex-1 min-w-[210px] px-3 py-2 rounded-xl border border-indigo-200 dark:border-indigo-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 font-semibold focus:outline-none focus:border-indigo-500"
-                      />
+                      <div className="flex-1 min-w-[230px]">
+                        <DateTimePicker
+                          value={slotDeadlineInput}
+                          onChange={setSlotDeadlineInput}
+                          placeholder="Select registration deadline"
+                          accent="indigo"
+                          className="border-indigo-200 dark:border-indigo-800 py-2"
+                        />
+                      </div>
                       <button
                         type="button"
                         disabled={savingSlotDeadline || !slotDeadlineInput}

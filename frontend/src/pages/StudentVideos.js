@@ -378,25 +378,22 @@ const StudentVideos = () => {
                 <h1 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight leading-tight">
                   Explore Your Subjects
                 </h1>
-                <p className="text-sm text-indigo-100 font-medium leading-relaxed">
-                  Pick any subject card to dive into video lectures, organized playlists, and interactive live classes.
-                </p>
               </div>
 
               {/* Compact Quick Stats Pills */}
-              <div className="flex flex-wrap md:flex-col lg:flex-row items-start md:items-end lg:items-center gap-2.5 shrink-0">
-                <div className="px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-[96px]">
+              <div className="flex flex-nowrap items-center gap-2 sm:gap-2.5 w-full md:w-auto shrink-0">
+                <div className="flex-1 md:flex-none px-2.5 sm:px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-0 sm:min-w-[96px]">
                   <div className="text-xl font-black leading-none">{ALL_SUBJECTS.length}</div>
                   <div className="text-[11px] font-semibold text-indigo-100 mt-1">Subjects</div>
                 </div>
-                <div className="px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-[96px]">
+                <div className="flex-1 md:flex-none px-2.5 sm:px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-0 sm:min-w-[96px]">
                   <div className="text-xl font-black leading-none">
                     {loading ? '—' : totalCatalogVideos}
                   </div>
                   <div className="text-[11px] font-semibold text-indigo-100 mt-1">Videos</div>
                 </div>
                 {totalLiveNow > 0 && (
-                  <div className="px-4 py-2.5 rounded-2xl bg-rose-500/90 backdrop-blur-md border border-rose-300/40 text-center min-w-[96px] shadow-md">
+                  <div className="flex-1 md:flex-none px-2.5 sm:px-4 py-2.5 rounded-2xl bg-rose-500/90 backdrop-blur-md border border-rose-300/40 text-center min-w-0 sm:min-w-[96px] shadow-md">
                     <div className="text-xl font-black leading-none flex items-center justify-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-white animate-pulse" />
                       {totalLiveNow}
@@ -583,10 +580,10 @@ const StudentVideos = () => {
 
           {/* Slim Type & Playlist Filter Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80 self-start">
+            <div className="flex w-full sm:flex-1 items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
               <button
                 onClick={() => handleTypeChange('all')}
-                className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                   selectedType === 'all' 
                     ? 'bg-white text-slate-900 shadow-sm' 
                     : 'text-slate-500 hover:text-slate-800'
@@ -597,7 +594,7 @@ const StudentVideos = () => {
               </button>
               <button
                 onClick={() => handleTypeChange('recorded')}
-                className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                   selectedType === 'recorded' 
                     ? 'bg-white text-indigo-600 shadow-sm' 
                     : 'text-slate-500 hover:text-indigo-600'
@@ -608,7 +605,7 @@ const StudentVideos = () => {
               </button>
               <button
                 onClick={() => handleTypeChange('live')}
-                className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                   selectedType === 'live' 
                     ? 'bg-white text-rose-600 shadow-sm' 
                     : 'text-slate-500 hover:text-rose-600'

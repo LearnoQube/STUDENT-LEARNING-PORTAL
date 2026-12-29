@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, ClipboardList } from 'lucide-react';
 import { getApiUrl } from '../services/api';
 import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
+import DateTimePicker from '../components/dashboard/DateTimePicker';
 import RichQuizContent from '../components/RichQuizContent';
 import { renderFileToPageImages, hydrateExtractedVisualQuestions } from '../utils/pdfImageHelper';
 import { formatSubmissionDate, formatTimeOnly, toDatetimeLocalValue, parseUtcTimestamp } from '../utils/dateHelper';
@@ -1763,12 +1764,15 @@ const AdminQuizzes = () => {
                             </span>
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                            <input
-                              type="datetime-local"
-                              value={examStartInput}
-                              onChange={(e) => setExamStartInput(e.target.value)}
-                              style={{ flex: '1 1 220px', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(245, 158, 11, 0.35)', background: 'rgba(15, 23, 42, 0.9)', color: '#fff', fontSize: '0.8rem' }}
-                            />
+                            <div style={{ flex: '1 1 240px', minWidth: '220px' }}>
+                              <DateTimePicker
+                                value={examStartInput}
+                                onChange={setExamStartInput}
+                                placeholder="Select exam start date & time"
+                                accent="amber"
+                                theme="dark"
+                              />
+                            </div>
                             <button
                               type="button"
                               disabled={savingExamStart || !examStartInput}
@@ -1797,12 +1801,15 @@ const AdminQuizzes = () => {
                             </span>
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                            <input
-                              type="datetime-local"
-                              value={deadlineInput}
-                              onChange={(e) => setDeadlineInput(e.target.value)}
-                              style={{ flex: '1 1 220px', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(15, 23, 42, 0.9)', color: '#fff', fontSize: '0.8rem' }}
-                            />
+                            <div style={{ flex: '1 1 240px', minWidth: '220px' }}>
+                              <DateTimePicker
+                                value={deadlineInput}
+                                onChange={setDeadlineInput}
+                                placeholder="Select registration deadline"
+                                accent="indigo"
+                                theme="dark"
+                              />
+                            </div>
                             <button
                               type="button"
                               disabled={savingDeadline || !deadlineInput}
