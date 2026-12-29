@@ -17,13 +17,15 @@ import {
   Sparkles,
   Image as ImageIcon,
   Crop,
-  X
+  X,
+  CalendarClock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomSelect from '../components/dashboard/CustomSelect';
 import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
 import RichQuizContent, { splitRichTextAndImage } from '../components/RichQuizContent';
 import DiagramCropModal from '../components/DiagramCropModal';
+import { formatSubmissionDate, formatTimeOnly } from '../utils/dateHelper';
 import {
   renderFileToPageImages,
   hydrateExtractedVisualQuestions,
@@ -47,6 +49,9 @@ const QuizCreate = () => {
   const [quizClasses, setQuizClasses] = useState(['All Classes']);
   const [quizVisibility, setQuizVisibility] = useState('Premium Only');
   const [isCompetitive, setIsCompetitive] = useState(false);
+  const [scheduledStartAt, setScheduledStartAt] = useState('');
+  const [slotCapacity, setSlotCapacity] = useState('50');
+  const [slotGapMinutes, setSlotGapMinutes] = useState('15');
 
   // --- MANUAL ENTRY STATE ---
   const [manualQuestions, setManualQuestions] = useState([
@@ -237,6 +242,30 @@ const QuizCreate = () => {
       }
     }
 
+    // Validate optional competitive quiz start time & slot config
+    let scheduledStartIso = null;
+    if (isCompetitive && scheduledStartAt) {
+      const parsedStart = new Date(scheduledStartAt);
+      if (isNaN(parsedStart.getTime())) {
+        setErrorMessage('Please enter a valid start date and time for the competitive quiz.');
+        return;
+      }
+      scheduledStartIso = parsedStart.toISOString();
+    }
+
+    const parsedSlotCap = parseInt(slotCapacity, 10);
+    const parsedSlotGap = parseInt(slotGapMinutes, 10);
+    if (isCompetitive && scheduledStartIso) {
+      if (!Number.isInteger(parsedSlotCap) || parsedSlotCap < 1) {
+        setErrorMessage('Students per slot must be a positive whole number.');
+        return;
+      }
+      if (!Number.isInteger(parsedSlotGap) || parsedSlotGap < 0) {
+        setErrorMessage('Gap between slots must be 0 or a positive whole number of minutes.');
+        return;
+      }
+    }
+
     setSaving(true);
     setErrorMessage('');
 
@@ -252,7 +281,10 @@ const QuizCreate = () => {
         class: formatClassSelection(quizClasses),
         status: 'Active',
         visibility: quizVisibility,
-        is_competitive: isCompetitive
+        is_competitive: isCompetitive,
+        scheduled_start_at: scheduledStartIso,
+        slot_capacity: isCompetitive && scheduledStartIso ? parsedSlotCap : undefined,
+        slot_gap_minutes: isCompetitive && scheduledStartIso ? parsedSlotGap : undefined
       };
 
       const res = await quizAPI.createQuiz(quizData);
@@ -262,8 +294,12 @@ const QuizCreate = () => {
         triggerToast('Quiz assessment created and published successfully!');
       }
     } catch (err) {
-      console.warn('Backend API failed, simulating local quiz publish:', err);
-      triggerToast('Quiz saved locally (Simulated Database Publish)');
+      if (err?.response?.data?.error) {
+        setErrorMessage(err.response.data.error);
+      } else {
+        console.warn('Backend API failed, simulating local quiz publish:', err);
+        triggerToast('Quiz saved locally (Simulated Database Publish)');
+      }
     } finally {
       setSaving(false);
     }
@@ -558,6 +594,29 @@ const QuizCreate = () => {
   };
 
   const handlePublishGeneratedQuiz = async () => {
+    let scheduledStartIso = null;
+    if (isCompetitive && scheduledStartAt) {
+      const parsedStart = new Date(scheduledStartAt);
+      if (isNaN(parsedStart.getTime())) {
+        setErrorMessage('Please enter a valid start date and time for the competitive quiz.');
+        return;
+      }
+      scheduledStartIso = parsedStart.toISOString();
+    }
+
+    const parsedSlotCap = parseInt(slotCapacity, 10);
+    const parsedSlotGap = parseInt(slotGapMinutes, 10);
+    if (isCompetitive && scheduledStartIso) {
+      if (!Number.isInteger(parsedSlotCap) || parsedSlotCap < 1) {
+        setErrorMessage('Students per slot must be a positive whole number.');
+        return;
+      }
+      if (!Number.isInteger(parsedSlotGap) || parsedSlotGap < 0) {
+        setErrorMessage('Gap between slots must be 0 or a positive whole number of minutes.');
+        return;
+      }
+    }
+
     setSaving(true);
     setErrorMessage('');
 
@@ -575,7 +634,10 @@ const QuizCreate = () => {
         class: formatClassSelection(quizClasses),
         status: 'Active',
         visibility: quizVisibility,
-        is_competitive: isCompetitive
+        is_competitive: isCompetitive,
+        scheduled_start_at: scheduledStartIso,
+        slot_capacity: isCompetitive && scheduledStartIso ? parsedSlotCap : undefined,
+        slot_gap_minutes: isCompetitive && scheduledStartIso ? parsedSlotGap : undefined
       };
 
       const res = await quizAPI.createQuiz(quizData);
@@ -585,8 +647,12 @@ const QuizCreate = () => {
         triggerToast('AI generated quiz from file published successfully!');
       }
     } catch (err) {
-      console.warn('Backend API failed, simulating local generated quiz publish:', err);
-      triggerToast('AI Quiz saved locally (Simulated Database Publish)');
+      if (err?.response?.data?.error) {
+        setErrorMessage(err.response.data.error);
+      } else {
+        console.warn('Backend API failed, simulating local generated quiz publish:', err);
+        triggerToast('AI Quiz saved locally (Simulated Database Publish)');
+      }
     } finally {
       setSaving(false);
     }
@@ -799,7 +865,11 @@ const QuizCreate = () => {
                     type="checkbox"
                     id="competitive-checkbox"
                     checked={isCompetitive}
-                    onChange={(e) => setIsCompetitive(e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setIsCompetitive(checked);
+                      if (!checked) setScheduledStartAt('');
+                    }}
                     className="w-4 h-4 cursor-pointer accent-indigo-650"
                   />
                   <label htmlFor="competitive-checkbox" className="text-xs font-black text-slate-750 dark:text-slate-300 cursor-pointer select-none">
@@ -808,6 +878,127 @@ const QuizCreate = () => {
                 </div>
               </div>
             </div>
+
+            <AnimatePresence>
+              {isCompetitive && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0, marginTop: 0 }}
+                  animate={{ opacity: 1, height: 'auto', marginTop: 20 }}
+                  exit={{ opacity: 0, height: 0, marginTop: 0 }}
+                  className="overflow-hidden"
+                >
+                  <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 space-y-4 text-xs font-bold">
+                    <div className="flex flex-col lg:flex-row lg:items-end gap-4">
+                      <div className="space-y-1.5 flex-1 min-w-[240px]">
+                        <label
+                          htmlFor="competitive-start-datetime"
+                          className="text-[10px] text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5"
+                        >
+                          <CalendarClock className="w-3.5 h-3.5" />
+                          Quiz Start Date &amp; Time (Optional)
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="competitive-start-datetime"
+                            type="datetime-local"
+                            value={scheduledStartAt}
+                            onChange={(e) => setScheduledStartAt(e.target.value)}
+                            className="w-full p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                          />
+                          {scheduledStartAt && (
+                            <button
+                              type="button"
+                              onClick={() => setScheduledStartAt('')}
+                              className="px-3 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/40 text-[10px] font-black uppercase tracking-wider shrink-0 transition-colors"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {scheduledStartAt && (
+                        <>
+                          <div className="space-y-1.5 w-full sm:w-40">
+                            <label
+                              htmlFor="competitive-slot-capacity"
+                              className="text-[10px] text-amber-700 dark:text-amber-400 uppercase tracking-wider block"
+                            >
+                              Students / Slot
+                            </label>
+                            <input
+                              id="competitive-slot-capacity"
+                              type="number"
+                              min="1"
+                              value={slotCapacity}
+                              onChange={(e) => setSlotCapacity(e.target.value)}
+                              className="w-full p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                            />
+                          </div>
+
+                          <div className="space-y-1.5 w-full sm:w-44">
+                            <label
+                              htmlFor="competitive-slot-gap"
+                              className="text-[10px] text-amber-700 dark:text-amber-400 uppercase tracking-wider block"
+                            >
+                              Slot Gap (Mins)
+                            </label>
+                            <input
+                              id="competitive-slot-gap"
+                              type="number"
+                              min="0"
+                              value={slotGapMinutes}
+                              onChange={(e) => setSlotGapMinutes(e.target.value)}
+                              className="w-full p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                            />
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="text-[11px] font-semibold text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
+                      {!scheduledStartAt ? (
+                        'Leave empty to allow students to start immediately without registration.'
+                      ) : (() => {
+                        const parsed = new Date(scheduledStartAt);
+                        if (isNaN(parsed.getTime())) return 'Please pick a valid date and time.';
+                        const regEnd = new Date(parsed.getTime() - 24 * 60 * 60 * 1000);
+                        const parsedDur = parseInt(String(quizDuration).replace(/[^0-9]/g, ''), 10);
+                        const durMins = !isNaN(parsedDur) && parsedDur > 0 ? parsedDur : 30;
+                        const rawCap = parseInt(slotCapacity, 10);
+                        const rawGap = parseInt(slotGapMinutes, 10);
+                        const cap = !isNaN(rawCap) && rawCap >= 1 ? rawCap : 50;
+                        const gap = !isNaN(rawGap) && rawGap >= 0 ? rawGap : 15;
+                        const slot1End = new Date(parsed.getTime() + durMins * 60 * 1000);
+                        const slot2Start = new Date(slot1End.getTime() + gap * 60 * 1000);
+                        const slot2End = new Date(slot2Start.getTime() + durMins * 60 * 1000);
+                        return (
+                          <div className="space-y-1">
+                            <p>
+                              <strong>Registration Deadline (24h prior):</strong> {formatSubmissionDate(regEnd)}
+                              {regEnd.getTime() <= Date.now() && (
+                                <span className="ml-2 text-rose-600 dark:text-rose-400 font-black">
+                                  (Deadline already passed!)
+                                </span>
+                              )}
+                            </p>
+                            <p>
+                              <strong>Slot 1 (1–{cap}):</strong> {formatSubmissionDate(parsed)} – {formatTimeOnly(slot1End)}
+                              {' • '}
+                              <strong>Slot 2 ({cap + 1}–{cap * 2}):</strong> {formatTimeOnly(slot2Start)} – {formatTimeOnly(slot2End)}
+                              {' '}({gap} min gap)
+                            </p>
+                            <p className="text-amber-700/80 dark:text-amber-400/80">
+                              Before registering, students only see the quiz date and registration end date &amp; time. After registering, they see their assigned slot start time.
+                            </p>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 

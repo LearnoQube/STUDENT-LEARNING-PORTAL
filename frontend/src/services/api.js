@@ -105,7 +105,15 @@ export const quizAPI = {
   getQuizPermissions: (quizId) => API.get(`/quizzes/${quizId}/permissions`),
   toggleSolutionsRelease: (quizId, released) => API.put(`/quizzes/${quizId}/solutions-release`, { released }),
   toggleStudentSolutions: (quizId, studentId, enabled) => API.put(`/quizzes/${quizId}/students/${studentId}/solutions`, { enabled }),
-  deleteAttempt: (attemptId) => API.delete(`/quizzes/attempt/${attemptId}`)
+  deleteAttempt: (attemptId) => API.delete(`/quizzes/attempt/${attemptId}`),
+  registerForQuiz: (quizId) => API.post(`/quizzes/${quizId}/register`),
+  getQuizRegistrations: (quizId) => API.get(`/quizzes/${quizId}/registrations`),
+  updateStudentQuizSlot: (quizId, studentId, slotNumber) =>
+    API.put(`/quizzes/${quizId}/registrations/${studentId}/slot`, { slot_number: slotNumber }),
+  updateRegistrationDeadline: (quizId, registrationEndAt) =>
+    API.put(`/quizzes/${quizId}/registration-deadline`, { registration_end_at: registrationEndAt }),
+  updateQuizSchedule: (quizId, scheduledStartAt) =>
+    API.put(`/quizzes/${quizId}/schedule`, { scheduled_start_at: scheduledStartAt })
 };
 
 // Leaderboard APIs

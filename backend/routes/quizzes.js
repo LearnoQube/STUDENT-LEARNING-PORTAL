@@ -12,6 +12,282 @@ const {
   sanitizeQuestionsForStudent,
   sanitizeResponsesForStudent
 } = require('../utils/quizSolutions');
+const {
+  parseScheduledStartAt,
+  parseSlotConfig,
+  getSlotConfig,
+  requiresRegistration,
+  getRegistrationEndAt,
+  isRegistrationOpen,
+  computeSlotWindow,
+  findNextAvailableSlotNumber,
+  normalizeRegistration,
+  isQuizNotStartedYet,
+  decorateQuizSchedule,
+  decorateCompetitiveQuizForStudent,
+  buildRegistrationRequiredPayload,
+  buildNotStartedPayload,
+  isMissingTableError,
+  isMissingRpcError
+} = require('../utils/quizSchedule');
+
+const REGISTRATION_MIGRATION_MSG =
+  "Database table 'quiz_registrations' is missing. Run database/migrations/2026_add_competitive_quiz_registration_slots.sql in the Supabase SQL Editor.";
+
+const DEADLINE_OVERRIDE_MIGRATION_MSG =
+  "Database column 'quizzes.registration_end_at' is missing. Run database/migrations/2026_add_quiz_registration_deadline_override.sql in the Supabase SQL Editor.";
+
+const insertQuizWithSchemaFallback = async (payload, parsedStart, parsedSlot) => {
+  let currentPayload = { ...payload };
+  let res = await supabase.from('quizzes').insert([currentPayload]).select();
+
+  if (
+    res.error &&
+    (isMissingColumnError(res.error, 'slot_capacity') ||
+      isMissingColumnError(res.error, 'slot_gap_minutes'))
+  ) {
+    if (parsedSlot?.hasCustomConfig) {
+      return {
+        data: null,
+        error: {
+          message:
+            "Database columns 'quizzes.slot_capacity'/'slot_gap_minutes' are missing. Run database/migrations/2026_add_competitive_quiz_registration_slots.sql in the Supabase SQL Editor."
+        }
+      };
+    }
+    const { slot_capacity: _c, slot_gap_minutes: _g, ...withoutSlotCols } = currentPayload;
+    currentPayload = withoutSlotCols;
+    res = await supabase.from('quizzes').insert([currentPayload]).select();
+  }
+
+  if (res.error && isMissingColumnError(res.error, 'scheduled_start_at')) {
+    if (parsedStart?.value) {
+      return {
+        data: null,
+        error: {
+          message:
+            "Database column 'quizzes.scheduled_start_at' is missing. Run this SQL in Supabase SQL Editor: ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS scheduled_start_at TIMESTAMPTZ;"
+        }
+      };
+    }
+    const { scheduled_start_at: _unused, ...legacyPayload } = currentPayload;
+    currentPayload = legacyPayload;
+    res = await supabase.from('quizzes').insert([currentPayload]).select();
+  }
+
+  return res;
+};
+
+const fetchStudentRegistration = async (quizId, studentId) => {
+  const res = await supabase
+    .from('quiz_registrations')
+    .select('*')
+    .eq('quiz_id', quizId)
+    .eq('student_id', studentId)
+    .maybeSingle();
+
+  if (res.error) {
+    if (isMissingTableError(res.error, 'quiz_registrations')) {
+      return { registration: null, missingTable: true, error: null };
+    }
+    return { registration: null, missingTable: false, error: res.error };
+  }
+
+  return {
+    registration: normalizeRegistration(res.data || null),
+    missingTable: false,
+    error: null
+  };
+};
+
+const fetchStudentRegistrationsMap = async (studentId, quizIds = []) => {
+  if (!studentId || !Array.isArray(quizIds) || quizIds.length === 0) {
+    return { map: {}, missingTable: false };
+  }
+  const res = await supabase
+    .from('quiz_registrations')
+    .select('*')
+    .eq('student_id', studentId)
+    .in('quiz_id', quizIds);
+
+  if (res.error) {
+    if (isMissingTableError(res.error, 'quiz_registrations')) {
+      return { map: {}, missingTable: true };
+    }
+    console.error('Error fetching student quiz registrations:', res.error);
+    return { map: {}, missingTable: false };
+  }
+
+  const map = {};
+  (res.data || []).forEach((reg) => {
+    if (reg && reg.quiz_id) {
+      map[reg.quiz_id] = normalizeRegistration(reg);
+    }
+  });
+  return { map, missingTable: false };
+};
+
+const fetchRegistrationCountsMap = async (quizIds = []) => {
+  if (!Array.isArray(quizIds) || quizIds.length === 0) {
+    return {};
+  }
+  const res = await supabase
+    .from('quiz_registrations')
+    .select('quiz_id')
+    .in('quiz_id', quizIds);
+
+  if (res.error) {
+    if (!isMissingTableError(res.error, 'quiz_registrations')) {
+      console.error('Error fetching registration counts:', res.error);
+    }
+    return {};
+  }
+
+  const counts = {};
+  (res.data || []).forEach((row) => {
+    if (row && row.quiz_id) {
+      counts[row.quiz_id] = (counts[row.quiz_id] || 0) + 1;
+    }
+  });
+  return counts;
+};
+
+const registerStudentWithFallback = async (quiz, studentId) => {
+  // Primary path: atomic PostgreSQL RPC function (serializes concurrent registrations per quiz)
+  const rpcRes = await supabase.rpc('register_for_competitive_quiz', {
+    p_quiz_id: quiz.id,
+    p_student_id: studentId
+  });
+
+  if (!rpcRes.error) {
+    const row = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
+    if (row) {
+      return {
+        registration: normalizeRegistration({
+          id: row.id,
+          quiz_id: row.quiz_id,
+          student_id: row.student_id,
+          slot_number: row.slot_number,
+          slot_start_at: row.slot_start_at,
+          slot_end_at: row.slot_end_at,
+          registered_at: row.registered_at
+        }),
+        alreadyRegistered: Boolean(row.already_registered),
+        error: null,
+        status: 200
+      };
+    }
+  } else if (!isMissingRpcError(rpcRes.error, 'register_for_competitive_quiz')) {
+    const msg = String(rpcRes.error.message || '');
+    if (msg.includes('REGISTRATION_CLOSED')) {
+      return {
+        registration: null,
+        alreadyRegistered: false,
+        error: 'Registration for this competitive quiz is closed.',
+        code: 'REGISTRATION_CLOSED',
+        status: 400
+      };
+    }
+    if (msg.includes('QUIZ_NOT_FOUND')) {
+      return { registration: null, error: 'Quiz not found', status: 404 };
+    }
+    if (msg.includes('NOT_COMPETITIVE_QUIZ')) {
+      return { registration: null, error: 'Registration is only required for competitive quizzes.', status: 400 };
+    }
+    if (msg.includes('QUIZ_NOT_PUBLISHED')) {
+      return { registration: null, error: 'This quiz is not published.', status: 400 };
+    }
+    if (msg.includes('REGISTRATION_NOT_REQUIRED')) {
+      return { registration: null, error: 'This competitive quiz does not have a scheduled start time.', status: 400 };
+    }
+    if (isMissingTableError(rpcRes.error, 'quiz_registrations')) {
+      return { registration: null, error: REGISTRATION_MIGRATION_MSG, status: 400 };
+    }
+    return { registration: null, error: rpcRes.error.message, status: 400 };
+  }
+
+  // Fallback path if SQL table exists but RPC function was not created yet
+  const existing = await fetchStudentRegistration(quiz.id, studentId);
+  if (existing.missingTable) {
+    return { registration: null, error: REGISTRATION_MIGRATION_MSG, status: 400 };
+  }
+  if (existing.error) {
+    return { registration: null, error: existing.error.message, status: 400 };
+  }
+  if (existing.registration) {
+    return {
+      registration: existing.registration,
+      alreadyRegistered: true,
+      error: null,
+      status: 200
+    };
+  }
+
+  if (!isRegistrationOpen(quiz)) {
+    return {
+      registration: null,
+      alreadyRegistered: false,
+      error: 'Registration for this competitive quiz is closed.',
+      code: 'REGISTRATION_CLOSED',
+      status: 400
+    };
+  }
+
+  const { capacity } = getSlotConfig(quiz);
+  const { data: allRegs, error: listErr } = await supabase
+    .from('quiz_registrations')
+    .select('slot_number')
+    .eq('quiz_id', quiz.id);
+
+  if (listErr) {
+    if (isMissingTableError(listErr, 'quiz_registrations')) {
+      return { registration: null, error: REGISTRATION_MIGRATION_MSG, status: 400 };
+    }
+    return { registration: null, error: listErr.message, status: 400 };
+  }
+
+  const slotNumber = findNextAvailableSlotNumber(
+    (allRegs || []).map((r) => r.slot_number),
+    capacity
+  );
+  const window = computeSlotWindow(quiz, slotNumber);
+
+  const insertRes = await supabase
+    .from('quiz_registrations')
+    .insert([{
+      id: uuidv4(),
+      quiz_id: quiz.id,
+      student_id: studentId,
+      slot_number: window.slot_number,
+      slot_start_at: window.slot_start_at,
+      slot_end_at: window.slot_end_at,
+      registered_at: new Date().toISOString()
+    }])
+    .select()
+    .single();
+
+  if (insertRes.error) {
+    if (insertRes.error.code === '23505') {
+      const refetch = await fetchStudentRegistration(quiz.id, studentId);
+      if (refetch.registration) {
+        return {
+          registration: refetch.registration,
+          alreadyRegistered: true,
+          error: null,
+          status: 200
+        };
+      }
+    }
+    return { registration: null, error: insertRes.error.message, status: 400 };
+  }
+
+  return {
+    registration: normalizeRegistration(insertRes.data),
+    alreadyRegistered: false,
+    error: null,
+    status: 201
+  };
+};
 
 const router = express.Router();
 
@@ -115,12 +391,12 @@ const insertQuestionsWithExplanationFallback = async (questionsData) => {
 const decorateQuizForAdmin = (quiz) => {
   if (!quiz) return quiz;
   const visibility = normalizeVisibility(quiz.visibility);
-  return {
+  return decorateQuizSchedule({
     ...quiz,
     visibility,
     is_premium: visibility !== 'Public',
     solutions_released: Boolean(quiz.solutions_released)
-  };
+  });
 };
 
 const subjectsMatch = (a, b) => {
@@ -177,7 +453,11 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
       duration,
       subject,
       questions,
-      visibility
+      visibility,
+      is_competitive,
+      scheduled_start_at,
+      slot_capacity,
+      slot_gap_minutes
     } = req.body;
 
     const quizId = uuidv4();
@@ -211,26 +491,46 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
     const finalTotalQuestions = total_questions !== undefined ? total_questions : (questions ? questions.length : 0);
     const normalizedQuizClass = normalizeClassSelection(req.body.classes ?? req.body.class ?? req.body.quizClass);
     const normalizedVisibility = normalizeVisibility(visibility);
+    const isComp = Boolean(is_competitive);
+    const parsedStart = isComp
+      ? parseScheduledStartAt(scheduled_start_at)
+      : { value: null, error: null };
 
-    const { data: quizData, error: quizError } = await supabase
-      .from('quizzes')
-      .insert([
-        {
-          id: quizId,
-          title,
-          description: description || '',
-          created_by: req.user.id,
-          total_questions: finalTotalQuestions,
-          passing_score: finalPassingScore,
-          time_limit_minutes: finalTimeLimit,
-          subject,
-          class: normalizedQuizClass,
-          visibility: normalizedVisibility,
-          is_published: true, // Manual quizzes are published immediately
-          is_competitive: req.body.is_competitive || false
-        }
-      ])
-      .select();
+    if (parsedStart.error) {
+      return res.status(400).json({ error: parsedStart.error });
+    }
+
+    const parsedSlot = isComp
+      ? parseSlotConfig({ slot_capacity, slot_gap_minutes })
+      : { capacity: 50, gapMinutes: 15, hasCustomConfig: false, error: null };
+
+    if (parsedSlot.error) {
+      return res.status(400).json({ error: parsedSlot.error });
+    }
+
+    const quizInsertPayload = {
+      id: quizId,
+      title,
+      description: description || '',
+      created_by: req.user.id,
+      total_questions: finalTotalQuestions,
+      passing_score: finalPassingScore,
+      time_limit_minutes: finalTimeLimit,
+      subject,
+      class: normalizedQuizClass,
+      visibility: normalizedVisibility,
+      is_published: true, // Manual quizzes are published immediately
+      is_competitive: isComp,
+      scheduled_start_at: parsedStart.value,
+      slot_capacity: parsedSlot.capacity,
+      slot_gap_minutes: parsedSlot.gapMinutes
+    };
+
+    const { data: quizData, error: quizError } = await insertQuizWithSchemaFallback(
+      quizInsertPayload,
+      parsedStart,
+      parsedSlot
+    );
 
     if (quizError) {
       if (isMissingVisibilityColumnError(quizError)) {
@@ -359,7 +659,7 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
 
     res.status(201).json({
       message: 'Quiz created successfully',
-      quiz: quizData[0],
+      quiz: decorateQuizSchedule(quizData[0]),
       ...(schemaWarning ? { warning: schemaWarning } : {})
     });
   } catch (err) {
@@ -403,7 +703,13 @@ router.get('/', async (req, res) => {
         return res.status(400).json({ error: error.message });
       }
 
-      return res.json((data || []).map(decorateQuizForAdmin));
+      const compIds = (data || []).filter((q) => q.is_competitive).map((q) => q.id);
+      const regCounts = await fetchRegistrationCountsMap(compIds);
+
+      return res.json((data || []).map((q) => ({
+        ...decorateQuizForAdmin(q),
+        registered_count: regCounts[q.id] || 0
+      })));
     }
 
     // If authenticated student, return published quizzes and permitted quizzes
@@ -421,11 +727,16 @@ router.get('/', async (req, res) => {
           return res.status(400).json({ error: error.message });
         }
 
-        // Fetch all attempts for this student to attach attempt status
-        const { data: attempts } = await supabase
-          .from('quiz_attempts')
-          .select('quiz_id, status, is_passed, percentage, id')
-          .eq('student_id', userId);
+        const quizIds = (competitiveQuizzes || []).map((q) => q.id);
+
+        // Fetch all attempts and registrations for this student in parallel
+        const [{ data: attempts }, { map: registrationsMap }] = await Promise.all([
+          supabase
+            .from('quiz_attempts')
+            .select('quiz_id, status, is_passed, percentage, id')
+            .eq('student_id', userId),
+          fetchStudentRegistrationsMap(userId, quizIds)
+        ]);
 
         const attemptsMap = {};
         if (attempts) {
@@ -436,7 +747,8 @@ router.get('/', async (req, res) => {
 
         const enrichedCompetitiveQuizzes = (competitiveQuizzes || []).map(q => {
           const attempt = attemptsMap[q.id] || null;
-          return {
+          const registration = registrationsMap[q.id] || null;
+          return decorateCompetitiveQuizForStudent({
             ...q,
             attempt: attempt ? {
               id: attempt.id,
@@ -444,7 +756,7 @@ router.get('/', async (req, res) => {
               is_passed: attempt.is_passed,
               percentage: attempt.percentage
             } : null
-          };
+          }, registration);
         });
 
         return res.json(enrichedCompetitiveQuizzes);
@@ -555,7 +867,7 @@ router.get('/', async (req, res) => {
       return res.json(quizzes);
     }
 
-    // Unauthenticated or unknown role - return all competitive quizzes
+    // Unauthenticated or unknown role - return competitive quizzes with start time redacted
     const { data: competitiveQuizzes, error } = await supabase
       .from('quizzes')
       .select('*')
@@ -567,7 +879,375 @@ router.get('/', async (req, res) => {
       return res.status(400).json({ error: error.message });
     }
 
-    return res.json(competitiveQuizzes);
+    return res.json((competitiveQuizzes || []).map((q) => decorateCompetitiveQuizForStudent(q, null)));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Register Student for a Scheduled Competitive Quiz (Slot-Wise, 24h Cutoff)
+router.post('/:id/register', authenticateToken, authorizeRole(['student']), async (req, res) => {
+  try {
+    if (req.user.loginType !== 'quiz') {
+      return res.status(403).json({
+        error: 'Access denied. Competitive quiz registration is only available through the quiz portal.'
+      });
+    }
+
+    const quizId = req.params.id;
+    const { data: quizData, error: quizError } = await supabase
+      .from('quizzes')
+      .select('*')
+      .eq('id', quizId)
+      .single();
+
+    if (quizError || !quizData) {
+      return res.status(404).json({ error: 'Quiz not found' });
+    }
+
+    if (!quizData.is_competitive) {
+      return res.status(400).json({ error: 'Separate registration is only required for competitive quizzes.' });
+    }
+
+    if (!quizData.is_published) {
+      return res.status(400).json({ error: 'This competitive quiz is not published.' });
+    }
+
+    if (!requiresRegistration(quizData)) {
+      return res.status(400).json({ error: 'This competitive quiz does not require advance slot registration.' });
+    }
+
+    const result = await registerStudentWithFallback(quizData, req.user.id);
+    if (result.error) {
+      return res.status(result.status || 400).json({
+        error: result.error,
+        ...(result.code ? { code: result.code } : {})
+      });
+    }
+
+    const decoratedQuiz = decorateCompetitiveQuizForStudent(quizData, result.registration);
+    return res.status(result.alreadyRegistered ? 200 : 201).json({
+      message: result.alreadyRegistered
+        ? `You are already registered in Slot ${result.registration.slot_number}.`
+        : `Registered successfully! You are assigned to Slot ${result.registration.slot_number}.`,
+      already_registered: Boolean(result.alreadyRegistered),
+      registration: result.registration,
+      quiz: decoratedQuiz
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Get Slot-Wise Registrations for a Competitive Quiz
+router.get('/:id/registrations', authenticateToken, authorizeRole(['admin']), async (req, res) => {
+  try {
+    const quizId = req.params.id;
+    const { data: quizData, error: quizError } = await supabase
+      .from('quizzes')
+      .select('*')
+      .eq('id', quizId)
+      .single();
+
+    if (quizError || !quizData) {
+      return res.status(404).json({ error: 'Quiz not found' });
+    }
+
+    const { data: regs, error: regError } = await supabase
+      .from('quiz_registrations')
+      .select(`
+        id,
+        quiz_id,
+        student_id,
+        slot_number,
+        slot_start_at,
+        slot_end_at,
+        registered_at,
+        users:student_id (full_name, email, class)
+      `)
+      .eq('quiz_id', quizId)
+      .order('slot_number', { ascending: true })
+      .order('registered_at', { ascending: true });
+
+    if (regError) {
+      if (isMissingTableError(regError, 'quiz_registrations')) {
+        return res.status(400).json({ error: REGISTRATION_MIGRATION_MSG });
+      }
+      return res.status(400).json({ error: regError.message });
+    }
+
+    const { capacity, gapMinutes, durationMinutes } = getSlotConfig(quizData);
+    const normalizedRegs = (regs || []).map(normalizeRegistration);
+    const slotMap = new Map();
+
+    normalizedRegs.forEach((reg) => {
+      if (!slotMap.has(reg.slot_number)) {
+        slotMap.set(reg.slot_number, {
+          slot_number: reg.slot_number,
+          slot_start_at: reg.slot_start_at,
+          slot_end_at: reg.slot_end_at,
+          capacity,
+          count: 0,
+          students: []
+        });
+      }
+      const group = slotMap.get(reg.slot_number);
+      group.count += 1;
+      group.students.push({
+        id: reg.id,
+        student_id: reg.student_id,
+        full_name: reg.users?.full_name || 'Student',
+        email: reg.users?.email || '',
+        class: reg.users?.class || '',
+        registered_at: reg.registered_at
+      });
+    });
+
+    const slots = Array.from(slotMap.values()).sort((a, b) => a.slot_number - b.slot_number);
+
+    return res.json({
+      quiz: {
+        ...decorateQuizSchedule(quizData),
+        duration_minutes: durationMinutes,
+        slot_capacity: capacity,
+        slot_gap_minutes: gapMinutes,
+        registration_end_at: getRegistrationEndAt(quizData)
+      },
+      total_registered: normalizedRegs.length,
+      slots,
+      registrations: normalizedRegs
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Change a Registered Student's Slot Manually
+router.put('/:id/registrations/:studentId/slot', authenticateToken, authorizeRole(['admin']), async (req, res) => {
+  try {
+    const { id: quizId, studentId } = req.params;
+    const rawSlot = Number(req.body?.slot_number);
+
+    if (!Number.isInteger(rawSlot) || rawSlot < 1) {
+      return res.status(400).json({ error: 'slot_number must be a positive whole number.' });
+    }
+
+    const { data: quizData, error: quizError } = await supabase
+      .from('quizzes')
+      .select('*')
+      .eq('id', quizId)
+      .single();
+
+    if (quizError || !quizData) {
+      return res.status(404).json({ error: 'Quiz not found' });
+    }
+
+    if (!requiresRegistration(quizData)) {
+      return res.status(400).json({ error: 'Slot management is only available for scheduled competitive quizzes.' });
+    }
+
+    const existingRes = await fetchStudentRegistration(quizId, studentId);
+    if (existingRes.missingTable) {
+      return res.status(400).json({ error: REGISTRATION_MIGRATION_MSG });
+    }
+    if (existingRes.error) {
+      return res.status(400).json({ error: existingRes.error.message });
+    }
+    if (!existingRes.registration) {
+      return res.status(404).json({ error: 'Student registration not found for this quiz.' });
+    }
+
+    const newWindow = computeSlotWindow(quizData, rawSlot);
+    if (!newWindow) {
+      return res.status(400).json({ error: 'Unable to compute slot timing for this quiz.' });
+    }
+
+    const { data: updatedRow, error: updateError } = await supabase
+      .from('quiz_registrations')
+      .update({
+        slot_number: newWindow.slot_number,
+        slot_start_at: newWindow.slot_start_at,
+        slot_end_at: newWindow.slot_end_at
+      })
+      .eq('quiz_id', quizId)
+      .eq('student_id', studentId)
+      .select()
+      .single();
+
+    if (updateError) {
+      return res.status(400).json({ error: updateError.message });
+    }
+
+    // Check current seat count in target slot so admin knows if it exceeded nominal capacity
+    const { capacity } = getSlotConfig(quizData);
+    const { count: targetSlotCount } = await supabase
+      .from('quiz_registrations')
+      .select('id', { count: 'exact', head: true })
+      .eq('quiz_id', quizId)
+      .eq('slot_number', newWindow.slot_number);
+
+    const slotCount = Number(targetSlotCount || 0);
+    const exceedsCapacity = slotCount > capacity;
+
+    return res.json({
+      message: exceedsCapacity
+        ? `Student moved to Slot ${newWindow.slot_number} (${slotCount}/${capacity} seats — exceeds normal capacity).`
+        : `Student moved to Slot ${newWindow.slot_number}.`,
+      registration: normalizeRegistration(updatedRow),
+      slot_count: slotCount,
+      slot_capacity: capacity,
+      exceeds_capacity: exceedsCapacity
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Manually Extend / Override (or Reset) Competitive Quiz Registration Deadline
+router.put('/:id/registration-deadline', authenticateToken, authorizeRole(['admin']), async (req, res) => {
+  try {
+    const quizId = req.params.id;
+    const rawDeadline = req.body?.registration_end_at;
+
+    const { data: quizData, error: quizError } = await supabase
+      .from('quizzes')
+      .select('*')
+      .eq('id', quizId)
+      .single();
+
+    if (quizError || !quizData) {
+      return res.status(404).json({ error: 'Quiz not found' });
+    }
+
+    if (!requiresRegistration(quizData)) {
+      return res.status(400).json({ error: 'Registration deadline can only be updated for scheduled competitive quizzes.' });
+    }
+
+    let nextDeadline = null;
+    if (rawDeadline !== undefined && rawDeadline !== null && String(rawDeadline).trim() !== '') {
+      const parsed = new Date(String(rawDeadline).trim());
+      if (isNaN(parsed.getTime())) {
+        return res.status(400).json({ error: 'Invalid registration deadline date and time.' });
+      }
+      nextDeadline = parsed.toISOString();
+    }
+
+    const { data: updatedRows, error: updateError } = await supabase
+      .from('quizzes')
+      .update({
+        registration_end_at: nextDeadline,
+        updated_at: new Date()
+      })
+      .eq('id', quizId)
+      .select();
+
+    if (updateError) {
+      if (isMissingColumnError(updateError, 'registration_end_at')) {
+        return res.status(400).json({ error: DEADLINE_OVERRIDE_MIGRATION_MSG });
+      }
+      return res.status(400).json({ error: updateError.message });
+    }
+
+    const updatedQuiz = updatedRows && updatedRows[0] ? decorateQuizForAdmin(updatedRows[0]) : decorateQuizForAdmin({ ...quizData, registration_end_at: nextDeadline });
+
+    return res.json({
+      message: nextDeadline
+        ? 'Registration deadline updated successfully.'
+        : 'Registration deadline reset to default (24 hours before quiz start time).',
+      quiz: updatedQuiz
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Edit Competitive Quiz Exam Start Date & Time (and recalculate all existing slot windows)
+router.put('/:id/schedule', authenticateToken, authorizeRole(['admin']), async (req, res) => {
+  try {
+    const quizId = req.params.id;
+    const rawStart = req.body?.scheduled_start_at;
+
+    const { data: quizData, error: quizError } = await supabase
+      .from('quizzes')
+      .select('*')
+      .eq('id', quizId)
+      .single();
+
+    if (quizError || !quizData) {
+      return res.status(404).json({ error: 'Quiz not found' });
+    }
+
+    if (!quizData.is_competitive) {
+      return res.status(400).json({ error: 'Exam start date & time can only be edited for competitive quizzes.' });
+    }
+
+    if (rawStart === undefined || rawStart === null || String(rawStart).trim() === '') {
+      return res.status(400).json({ error: 'Please provide a valid exam start date and time.' });
+    }
+
+    const parsedStart = parseScheduledStartAt(rawStart);
+    if (parsedStart.error || !parsedStart.value) {
+      return res.status(400).json({ error: parsedStart.error || 'Invalid quiz start date and time.' });
+    }
+
+    const { data: updatedRows, error: updateError } = await supabase
+      .from('quizzes')
+      .update({
+        scheduled_start_at: parsedStart.value,
+        updated_at: new Date()
+      })
+      .eq('id', quizId)
+      .select();
+
+    if (updateError) {
+      if (isMissingColumnError(updateError, 'scheduled_start_at')) {
+        return res.status(400).json({
+          error: "Database column 'quizzes.scheduled_start_at' is missing. Run this SQL in Supabase SQL Editor: ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS scheduled_start_at TIMESTAMPTZ;"
+        });
+      }
+      return res.status(400).json({ error: updateError.message });
+    }
+
+    const updatedRawQuiz = updatedRows && updatedRows[0]
+      ? updatedRows[0]
+      : { ...quizData, scheduled_start_at: parsedStart.value };
+
+    // Automatically recalculate slot_start_at and slot_end_at for all registered students
+    let updatedRegistrationsCount = 0;
+    const regsRes = await supabase
+      .from('quiz_registrations')
+      .select('id, slot_number')
+      .eq('quiz_id', quizId);
+
+    if (!regsRes.error && Array.isArray(regsRes.data) && regsRes.data.length > 0) {
+      const slotNumbers = Array.from(new Set(regsRes.data.map((r) => Number(r.slot_number)).filter((n) => Number.isInteger(n) && n >= 1)));
+      for (const slotNum of slotNumbers) {
+        const win = computeSlotWindow(updatedRawQuiz, slotNum);
+        if (!win) continue;
+        const { error: slotUpdateErr } = await supabase
+          .from('quiz_registrations')
+          .update({
+            slot_start_at: win.slot_start_at,
+            slot_end_at: win.slot_end_at
+          })
+          .eq('quiz_id', quizId)
+          .eq('slot_number', slotNum);
+        if (slotUpdateErr) {
+          console.error(`Error updating slot ${slotNum} timings for quiz ${quizId}:`, slotUpdateErr);
+        }
+      }
+      updatedRegistrationsCount = regsRes.data.length;
+    } else if (regsRes.error && !isMissingTableError(regsRes.error, 'quiz_registrations')) {
+      console.error('Error fetching registrations while rescheduling quiz:', regsRes.error);
+    }
+
+    return res.json({
+      message: updatedRegistrationsCount > 0
+        ? `Exam start date & time updated. Recalculated slot times for ${updatedRegistrationsCount} registered student${updatedRegistrationsCount === 1 ? '' : 's'}.`
+        : 'Exam start date & time updated successfully.',
+      updated_registrations: updatedRegistrationsCount,
+      quiz: decorateQuizForAdmin(updatedRawQuiz)
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -586,11 +1266,46 @@ router.get('/:id', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Quiz not found' });
     }
 
+    let studentRegistration = null;
+
     // Security guard for students
     if (req.user && req.user.role === 'student') {
       if (req.user.loginType === 'quiz') {
         if (!quizData.is_competitive) {
           return res.status(403).json({ error: 'Access denied. This quiz is only available through the courses portal.' });
+        }
+
+        if (requiresRegistration(quizData)) {
+          const regRes = await fetchStudentRegistration(quizData.id, req.user.id);
+          if (regRes.error) {
+            return res.status(400).json({ error: regRes.error.message });
+          }
+
+          if (regRes.missingTable) {
+            // Legacy fallback before SQL migration is applied
+            if (isQuizNotStartedYet(quizData)) {
+              return res.status(403).json(buildNotStartedPayload(quizData));
+            }
+          } else {
+            studentRegistration = regRes.registration;
+            if (!studentRegistration) {
+              // Allow students who already submitted an attempt (legacy) to view results
+              const { data: existingAttempt } = await supabase
+                .from('quiz_attempts')
+                .select('id')
+                .eq('quiz_id', quizData.id)
+                .eq('student_id', req.user.id)
+                .limit(1);
+
+              if (!existingAttempt || existingAttempt.length === 0) {
+                return res.status(403).json(buildRegistrationRequiredPayload(quizData));
+              }
+            } else if (isQuizNotStartedYet(quizData, Date.now(), studentRegistration)) {
+              return res.status(403).json(buildNotStartedPayload(quizData, studentRegistration));
+            }
+          }
+        } else if (isQuizNotStartedYet(quizData)) {
+          return res.status(403).json(buildNotStartedPayload(quizData));
         }
       } else {
         // In courses portal: strictly deny access to competitive quizzes
@@ -637,8 +1352,14 @@ router.get('/:id', authenticateToken, async (req, res) => {
       ? questionsData
       : sanitizeQuestionsForStudent(questionsData, solStatus.canViewSolutions);
 
+    const responseQuiz = isAdmin
+      ? decorateQuizSchedule(quizData)
+      : (req.user?.loginType === 'quiz'
+          ? decorateCompetitiveQuizForStudent(quizData, studentRegistration)
+          : decorateQuizSchedule(quizData));
+
     res.json({
-      ...quizData,
+      ...responseQuiz,
       questions: safeQuestions,
       solutionsStatus: toPublicSolutionStatus(solStatus)
     });
@@ -654,9 +1375,52 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
 
     // Security guard: verify student is allowed to take this test
     if (req.user.loginType === 'quiz') {
-      const { data: qCheck } = await supabase.from('quizzes').select('is_competitive').eq('id', quizId).single();
+      let qCheckRes = await supabase
+        .from('quizzes')
+        .select('id, title, description, subject, total_questions, passing_score, time_limit_minutes, is_competitive, scheduled_start_at, slot_capacity, slot_gap_minutes')
+        .eq('id', quizId)
+        .single();
+      if (
+        qCheckRes.error &&
+        (isMissingColumnError(qCheckRes.error, 'slot_capacity') ||
+          isMissingColumnError(qCheckRes.error, 'slot_gap_minutes'))
+      ) {
+        qCheckRes = await supabase
+          .from('quizzes')
+          .select('id, title, description, subject, total_questions, passing_score, time_limit_minutes, is_competitive, scheduled_start_at')
+          .eq('id', quizId)
+          .single();
+      }
+      if (qCheckRes.error && isMissingColumnError(qCheckRes.error, 'scheduled_start_at')) {
+        qCheckRes = await supabase
+          .from('quizzes')
+          .select('is_competitive')
+          .eq('id', quizId)
+          .single();
+      }
+      const qCheck = qCheckRes.data;
       if (!qCheck || !qCheck.is_competitive) {
         return res.status(403).json({ error: 'Access denied. This quiz is only available through the courses portal.' });
+      }
+      if (requiresRegistration(qCheck)) {
+        const regRes = await fetchStudentRegistration(quizId, req.user.id);
+        if (regRes.error) {
+          return res.status(400).json({ error: regRes.error.message });
+        }
+        if (regRes.missingTable) {
+          if (isQuizNotStartedYet(qCheck)) {
+            return res.status(403).json(buildNotStartedPayload(qCheck));
+          }
+        } else {
+          if (!regRes.registration) {
+            return res.status(403).json(buildRegistrationRequiredPayload(qCheck));
+          }
+          if (isQuizNotStartedYet(qCheck, Date.now(), regRes.registration)) {
+            return res.status(403).json(buildNotStartedPayload(qCheck, regRes.registration));
+          }
+        }
+      } else if (isQuizNotStartedYet(qCheck)) {
+        return res.status(403).json(buildNotStartedPayload(qCheck));
       }
     } else {
       const { data: qCheck } = await supabase.from('quizzes').select('subject, is_competitive, visibility').eq('id', quizId).single();
@@ -1305,7 +2069,7 @@ router.post('/extract-visual', authenticateToken, authorizeRole(['admin']), asyn
 // Create Quiz from Extracted Questions
 router.post('/from-document', authenticateToken, authorizeRole(['admin']), async (req, res) => {
   try {
-    const { title, description, passing_score, time_limit_minutes, subject, questions, visibility } = req.body;
+    const { title, description, passing_score, time_limit_minutes, subject, questions, visibility, is_competitive, scheduled_start_at, slot_capacity, slot_gap_minutes } = req.body;
 
     if (!title || !questions || questions.length === 0) {
       return res.status(400).json({ error: 'Title and questions are required' });
@@ -1329,26 +2093,47 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
 
     const normalizedQuizClass = normalizeClassSelection(req.body.classes ?? req.body.class ?? req.body.quizClass);
     const normalizedVisibility = normalizeVisibility(visibility);
+    const isComp = Boolean(is_competitive);
+    const parsedStart = isComp
+      ? parseScheduledStartAt(scheduled_start_at)
+      : { value: null, error: null };
+
+    if (parsedStart.error) {
+      return res.status(400).json({ error: parsedStart.error });
+    }
+
+    const parsedSlot = isComp
+      ? parseSlotConfig({ slot_capacity, slot_gap_minutes })
+      : { capacity: 50, gapMinutes: 15, hasCustomConfig: false, error: null };
+
+    if (parsedSlot.error) {
+      return res.status(400).json({ error: parsedSlot.error });
+    }
+
+    const fromDocPayload = {
+      id: quizId,
+      title,
+      description,
+      created_by: req.user.id,
+      total_questions: questions.length,
+      passing_score: passing_score || 50,
+      time_limit_minutes: time_limit_minutes || 30,
+      subject: quizSubject,
+      class: normalizedQuizClass,
+      visibility: normalizedVisibility,
+      is_published: true,
+      is_competitive: isComp,
+      scheduled_start_at: parsedStart.value,
+      slot_capacity: parsedSlot.capacity,
+      slot_gap_minutes: parsedSlot.gapMinutes
+    };
 
     // Create quiz
-    const { data: quizData, error: quizError } = await supabase
-      .from('quizzes')
-      .insert([
-        {
-          id: quizId,
-          title,
-          description,
-          created_by: req.user.id,
-          total_questions: questions.length,
-          passing_score: passing_score || 50,
-          time_limit_minutes: time_limit_minutes || 30,
-          subject: quizSubject,
-          class: normalizedQuizClass,
-          visibility: normalizedVisibility,
-          is_published: true
-        }
-      ])
-      .select();
+    const { data: quizData, error: quizError } = await insertQuizWithSchemaFallback(
+      fromDocPayload,
+      parsedStart,
+      parsedSlot
+    );
 
     if (quizError) {
       if (isMissingVisibilityColumnError(quizError)) {
@@ -1445,7 +2230,7 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
 
     res.status(201).json({
       message: 'Quiz created successfully from document',
-      quiz: quizData[0],
+      quiz: decorateQuizSchedule(quizData[0]),
       questions_count: questions.length,
       ...(schemaWarning ? { warning: schemaWarning } : {})
     });
@@ -1466,7 +2251,13 @@ router.get('/admin/all-quizzes', authenticateToken, authorizeRole(['admin']), as
       return res.status(400).json({ error: error.message });
     }
 
-    res.json((data || []).map(decorateQuizForAdmin));
+    const compIds = (data || []).filter((q) => q.is_competitive).map((q) => q.id);
+    const regCounts = await fetchRegistrationCountsMap(compIds);
+
+    res.json((data || []).map((q) => ({
+      ...decorateQuizForAdmin(q),
+      registered_count: regCounts[q.id] || 0
+    })));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1530,6 +2321,12 @@ router.delete('/:id', authenticateToken, authorizeRole(['admin']), async (req, r
     // 5. Delete quiz permissions
     await supabase
       .from('quiz_permissions')
+      .delete()
+      .eq('quiz_id', quizId);
+
+    // 5b. Delete quiz registrations (if table exists)
+    await supabase
+      .from('quiz_registrations')
       .delete()
       .eq('quiz_id', quizId);
 

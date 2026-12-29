@@ -7,6 +7,7 @@ import { getApiUrl } from '../services/api';
 import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
 import RichQuizContent from '../components/RichQuizContent';
 import { renderFileToPageImages, hydrateExtractedVisualQuestions } from '../utils/pdfImageHelper';
+import { formatSubmissionDate, formatTimeOnly, toDatetimeLocalValue, parseUtcTimestamp } from '../utils/dateHelper';
 import '../styles/AdminQuizzes.css';
 
 const AdminQuizzes = () => {
@@ -33,6 +34,19 @@ const AdminQuizzes = () => {
   const [manageQuizType, setManageQuizType] = useState('normal'); // 'normal' or 'competitive'
   const [viewingQuizQuestions, setViewingQuizQuestions] = useState(null);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
+
+  // Slot registrations modal state
+  const [showRegistrationsModal, setShowRegistrationsModal] = useState(false);
+  const [registrationsData, setRegistrationsData] = useState(null);
+  const [loadingRegistrations, setLoadingRegistrations] = useState(false);
+  const [registrationsError, setRegistrationsError] = useState('');
+  const [deadlineInput, setDeadlineInput] = useState('');
+  const [savingDeadline, setSavingDeadline] = useState(false);
+  const [examStartInput, setExamStartInput] = useState('');
+  const [savingExamStart, setSavingExamStart] = useState(false);
+  const [deadlineFeedback, setDeadlineFeedback] = useState('');
+  const [slotSelections, setSlotSelections] = useState({});
+  const [movingStudentId, setMovingStudentId] = useState(null);
 
   // Solutions access management state
   const [showSolutionsModal, setShowSolutionsModal] = useState(false);
@@ -108,6 +122,163 @@ const AdminQuizzes = () => {
     } finally {
       setLoadingQuestions(false);
     }
+  };
+
+  const fetchRegistrationsForQuiz = async (quizId) => {
+    const response = await fetch(`${getApiUrl()}/quizzes/${quizId}/registrations`, {
+      headers: {
+        'Authorization': `Bearer ${localStorage.getItem('token')}`
+      }
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      throw new Error(data.error || 'Failed to load slot registrations');
+    }
+    setRegistrationsData(data);
+    setExamStartInput(toDatetimeLocalValue(data?.quiz?.scheduled_start_at));
+    setDeadlineInput(toDatetimeLocalValue(data?.quiz?.registration_end_at));
+    const initialSelections = {};
+    (data?.slots || []).forEach((sl) => {
+      (sl.students || []).forEach((st) => {
+        initialSelections[st.student_id] = String(sl.slot_number);
+      });
+    });
+    setSlotSelections(initialSelections);
+    return data;
+  };
+
+  const handleOpenRegistrationsModal = async (quiz) => {
+    setShowRegistrationsModal(true);
+    setLoadingRegistrations(true);
+    setRegistrationsError('');
+    setDeadlineFeedback('');
+    setRegistrationsData({ quiz, slots: [], total_registered: 0 });
+    setExamStartInput(toDatetimeLocalValue(quiz?.scheduled_start_at));
+    setDeadlineInput(toDatetimeLocalValue(quiz?.registration_end_at));
+    try {
+      await fetchRegistrationsForQuiz(quiz.id);
+    } catch (error) {
+      setRegistrationsError(error.message || 'Failed to load slot registrations');
+    } finally {
+      setLoadingRegistrations(false);
+    }
+  };
+
+  const handleSaveExamStartDate = async () => {
+    const quizId = registrationsData?.quiz?.id;
+    if (!quizId || savingExamStart) return;
+    if (!examStartInput) {
+      setRegistrationsError('Please pick a valid exam start date and time.');
+      return;
+    }
+    setSavingExamStart(true);
+    setRegistrationsError('');
+    setDeadlineFeedback('');
+    try {
+      const response = await fetch(`${getApiUrl()}/quizzes/${quizId}/schedule`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ scheduled_start_at: new Date(examStartInput).toISOString() })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to update exam start date & time');
+      }
+      setDeadlineFeedback(data.message || 'Exam start date & time updated.');
+      await fetchRegistrationsForQuiz(quizId);
+      setQuizzes((prev) =>
+        prev.map((q) => (q.id === quizId && data.quiz ? { ...q, ...data.quiz } : q))
+      );
+    } catch (error) {
+      setRegistrationsError(error.message || 'Failed to update exam start date & time');
+    } finally {
+      setSavingExamStart(false);
+    }
+  };
+
+  const handleSaveRegistrationDeadline = async (resetToDefault = false) => {
+    const quizId = registrationsData?.quiz?.id;
+    if (!quizId || savingDeadline) return;
+    if (!resetToDefault && !deadlineInput) {
+      setRegistrationsError('Please pick a valid registration deadline date and time.');
+      return;
+    }
+    setSavingDeadline(true);
+    setRegistrationsError('');
+    setDeadlineFeedback('');
+    try {
+      const payloadDeadline = resetToDefault ? null : new Date(deadlineInput).toISOString();
+      const response = await fetch(`${getApiUrl()}/quizzes/${quizId}/registration-deadline`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ registration_end_at: payloadDeadline })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to update registration deadline');
+      }
+      setDeadlineFeedback(data.message || 'Registration deadline updated.');
+      await fetchRegistrationsForQuiz(quizId);
+      setQuizzes((prev) =>
+        prev.map((q) => (q.id === quizId && data.quiz ? { ...q, ...data.quiz } : q))
+      );
+    } catch (error) {
+      setRegistrationsError(error.message || 'Failed to update registration deadline');
+    } finally {
+      setSavingDeadline(false);
+    }
+  };
+
+  const handleMoveStudentSlot = async (studentId, currentSlotNumber) => {
+    const quizId = registrationsData?.quiz?.id;
+    const targetSlot = parseInt(slotSelections[studentId], 10);
+    if (!quizId || movingStudentId || isNaN(targetSlot) || targetSlot < 1 || targetSlot === currentSlotNumber) {
+      return;
+    }
+    setMovingStudentId(studentId);
+    setRegistrationsError('');
+    setDeadlineFeedback('');
+    try {
+      const response = await fetch(`${getApiUrl()}/quizzes/${quizId}/registrations/${studentId}/slot`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ slot_number: targetSlot })
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to change student slot');
+      }
+      setDeadlineFeedback(data.message || `Student moved to Slot ${targetSlot}.`);
+      await fetchRegistrationsForQuiz(quizId);
+    } catch (error) {
+      setRegistrationsError(error.message || 'Failed to change student slot');
+    } finally {
+      setMovingStudentId(null);
+    }
+  };
+
+  const getSlotWindowLabel = (quizMeta, slotNum) => {
+    const startDate = parseUtcTimestamp(quizMeta?.scheduled_start_at);
+    if (!startDate) return `Slot ${slotNum}`;
+    const durMins = Number(quizMeta?.duration_minutes || quizMeta?.time_limit_minutes) > 0
+      ? Number(quizMeta?.duration_minutes || quizMeta?.time_limit_minutes)
+      : 30;
+    const gapMins = quizMeta?.slot_gap_minutes !== undefined && quizMeta?.slot_gap_minutes !== null
+      ? Number(quizMeta.slot_gap_minutes)
+      : 15;
+    const stepMs = (durMins + gapMins) * 60 * 1000;
+    const slotStart = new Date(startDate.getTime() + (slotNum - 1) * stepMs);
+    const slotEnd = new Date(slotStart.getTime() + durMins * 60 * 1000);
+    return `Slot ${slotNum} (${formatTimeOnly(slotStart)} – ${formatTimeOnly(slotEnd)})`;
   };
 
   const loadAllStudents = async () => {
@@ -1075,6 +1246,33 @@ const AdminQuizzes = () => {
                       <p><strong>Questions:</strong> {quiz.total_questions || 0}</p>
                       <p><strong>Passing Score:</strong> {quiz.passing_score}%</p>
                       <p><strong>Time Limit:</strong> {quiz.time_limit_minutes} minutes</p>
+                      {quiz.is_competitive && quiz.scheduled_start_at && (
+                        <>
+                          <p>
+                            <strong>Starts At:</strong>{' '}
+                            <span style={{ color: '#f59e0b', fontWeight: 700 }}>
+                              {formatSubmissionDate(quiz.scheduled_start_at)}
+                            </span>
+                          </p>
+                          {quiz.registration_end_at && (
+                            <p>
+                              <strong>Reg. Ends:</strong>{' '}
+                              <span style={{ color: '#818cf8', fontWeight: 700 }}>
+                                {formatSubmissionDate(quiz.registration_end_at)}
+                              </span>
+                              {quiz.has_custom_registration_deadline && (
+                                <span style={{ marginLeft: '6px', padding: '1px 6px', borderRadius: '999px', fontSize: '10px', fontWeight: 700, background: 'rgba(245, 158, 11, 0.2)', color: '#fbbf24' }}>
+                                  Extended
+                                </span>
+                              )}
+                            </p>
+                          )}
+                          <p>
+                            <strong>Slots:</strong>{' '}
+                            {quiz.registered_count || 0} registered • {quiz.slot_capacity || 50}/slot • {quiz.slot_gap_minutes ?? 15}m gap
+                          </p>
+                        </>
+                      )}
                       <p>
                         <strong>Solutions:</strong>{' '}
                         <span
@@ -1131,6 +1329,15 @@ const AdminQuizzes = () => {
                       >
                         🔓 Solutions
                       </button>
+                      {quiz.is_competitive && quiz.scheduled_start_at && (
+                        <button
+                          className="btn-enable"
+                          onClick={() => handleOpenRegistrationsModal(quiz)}
+                          disabled={deletingQuizId === quiz.id || loading}
+                        >
+                          🎟 Slots ({quiz.registered_count || 0})
+                        </button>
+                      )}
                       {quiz.is_published ? (
                         <button
                           className="btn-unpublish"
@@ -1380,7 +1587,9 @@ const AdminQuizzes = () => {
                             )}
                           </h3>
                           <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#a0aec0' }}>
-                            {loadingQuestions ? 'Please wait...' : `Subject: ${viewingQuizQuestions?.subject || 'N/A'} • ${viewingQuizQuestions?.time_limit_minutes || 30} mins`}
+                            {loadingQuestions
+                              ? 'Please wait...'
+                              : `Subject: ${viewingQuizQuestions?.subject || 'N/A'} • ${viewingQuizQuestions?.time_limit_minutes || 30} mins${viewingQuizQuestions?.is_competitive && viewingQuizQuestions?.scheduled_start_at ? ` • Starts: ${formatSubmissionDate(viewingQuizQuestions.scheduled_start_at)}` : ''}`}
                           </p>
                         </div>
                       </div>
@@ -1505,6 +1714,234 @@ const AdminQuizzes = () => {
                         className="hover:bg-white/10 transition-colors"
                       >
                         Close Preview
+                      </button>
+                    </div>
+                  </motion.div>
+                </div>
+              )}
+            </AnimatePresence>
+            {/* Slot Registrations Modal */}
+            <AnimatePresence>
+              {showRegistrationsModal && (
+                <div className="modal-overlay" style={{ zIndex: 9999 }}>
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.95, y: 15 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.95, y: 15 }}
+                    className="modal-content"
+                    style={{ maxWidth: '780px', width: '92%', maxHeight: '85vh', display: 'flex', flexDirection: 'column' }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '1px solid rgba(255, 255, 255, 0.1)', paddingBottom: '12px', marginBottom: '15px', flexShrink: 0 }}>
+                      <div>
+                        <h3 style={{ margin: 0, color: '#fff', fontSize: '1.15rem', fontWeight: 800 }}>
+                          Slot-Wise Registrations — {registrationsData?.quiz?.title || 'Competitive Quiz'}
+                        </h3>
+                        <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#a0aec0' }}>
+                          {registrationsData?.total_registered || 0} registered • {registrationsData?.quiz?.slot_capacity || 50} students/slot • {registrationsData?.quiz?.slot_gap_minutes ?? 15} min gap
+                          {registrationsData?.quiz?.registration_end_at && ` • Reg. Ends: ${formatSubmissionDate(registrationsData.quiz.registration_end_at)}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowRegistrationsModal(false)}
+                        style={{ background: 'transparent', border: 'none', color: '#a0aec0', cursor: 'pointer', padding: '5px' }}
+                      >
+                        <X style={{ width: '20px', height: '20px' }} />
+                      </button>
+                    </div>
+
+                    <div style={{ flex: 1, overflowY: 'auto', paddingRight: '4px' }}>
+                      {/* Edit Exam Start Date & Time */}
+                      {!loadingRegistrations && registrationsData?.quiz?.scheduled_start_at && (
+                        <div style={{ padding: '14px', marginBottom: '12px', borderRadius: '12px', border: '1px solid rgba(245, 158, 11, 0.35)', background: 'rgba(245, 158, 11, 0.08)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                            <strong style={{ color: '#fde68a', fontSize: '0.85rem' }}>
+                              Exam Start Date &amp; Time (Slot 1)
+                            </strong>
+                            <span style={{ fontSize: '0.7rem', color: '#fcd34d', fontWeight: 600 }}>
+                              Current: {formatSubmissionDate(registrationsData.quiz.scheduled_start_at)}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                            <input
+                              type="datetime-local"
+                              value={examStartInput}
+                              onChange={(e) => setExamStartInput(e.target.value)}
+                              style={{ flex: '1 1 220px', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(245, 158, 11, 0.35)', background: 'rgba(15, 23, 42, 0.9)', color: '#fff', fontSize: '0.8rem' }}
+                            />
+                            <button
+                              type="button"
+                              disabled={savingExamStart || !examStartInput}
+                              onClick={handleSaveExamStartDate}
+                              style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#f59e0b', color: '#0f172a', fontSize: '0.78rem', fontWeight: 800, cursor: 'pointer', opacity: savingExamStart ? 0.6 : 1 }}
+                            >
+                              {savingExamStart ? 'Saving...' : 'Save Start Time'}
+                            </button>
+                          </div>
+                          <p style={{ margin: '8px 0 0 0', fontSize: '0.73rem', color: '#cbd5e1' }}>
+                            Changing the exam start time automatically recalculates all registered students&apos; slot timings
+                            {!registrationsData.quiz.has_custom_registration_deadline ? ' and shifts the default 24h registration deadline.' : '.'}
+                          </p>
+                        </div>
+                      )}
+
+                      {/* Manual Registration Deadline Override */}
+                      {!loadingRegistrations && registrationsData?.quiz?.scheduled_start_at && (
+                        <div style={{ padding: '14px', marginBottom: '16px', borderRadius: '12px', border: '1px solid rgba(129, 140, 248, 0.3)', background: 'rgba(79, 70, 229, 0.1)' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                            <strong style={{ color: '#e0e7ff', fontSize: '0.85rem' }}>
+                              Registration Deadline
+                            </strong>
+                            <span style={{ padding: '2px 8px', borderRadius: '999px', fontSize: '0.7rem', fontWeight: 700, background: registrationsData.quiz.has_custom_registration_deadline ? 'rgba(245, 158, 11, 0.2)' : 'rgba(148, 163, 184, 0.2)', color: registrationsData.quiz.has_custom_registration_deadline ? '#fbbf24' : '#cbd5e1' }}>
+                              {registrationsData.quiz.has_custom_registration_deadline ? 'Custom / Extended' : 'Default (24h prior)'}
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+                            <input
+                              type="datetime-local"
+                              value={deadlineInput}
+                              onChange={(e) => setDeadlineInput(e.target.value)}
+                              style={{ flex: '1 1 220px', padding: '8px 10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(15, 23, 42, 0.9)', color: '#fff', fontSize: '0.8rem' }}
+                            />
+                            <button
+                              type="button"
+                              disabled={savingDeadline || !deadlineInput}
+                              onClick={() => handleSaveRegistrationDeadline(false)}
+                              style={{ padding: '8px 14px', borderRadius: '8px', border: 'none', background: '#6366f1', color: '#fff', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', opacity: savingDeadline ? 0.6 : 1 }}
+                            >
+                              {savingDeadline ? 'Saving...' : 'Save Deadline'}
+                            </button>
+                            {registrationsData.quiz.has_custom_registration_deadline && (
+                              <button
+                                type="button"
+                                disabled={savingDeadline}
+                                onClick={() => handleSaveRegistrationDeadline(true)}
+                                style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.25)', background: 'transparent', color: '#e2e8f0', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                              >
+                                Reset to 24h Default
+                              </button>
+                            )}
+                          </div>
+                          {registrationsData.quiz.default_registration_end_at && (
+                            <p style={{ margin: '8px 0 0 0', fontSize: '0.73rem', color: '#94a3b8' }}>
+                              Default deadline (24h prior): {formatSubmissionDate(registrationsData.quiz.default_registration_end_at)}
+                              {(() => {
+                                const quizStart = parseUtcTimestamp(registrationsData.quiz.scheduled_start_at);
+                                const chosen = deadlineInput ? new Date(deadlineInput) : null;
+                                if (quizStart && chosen && !isNaN(chosen.getTime()) && chosen.getTime() > quizStart.getTime()) {
+                                  return (
+                                    <span style={{ color: '#fbbf24', marginLeft: '8px', fontWeight: 700 }}>
+                                      (Note: after Slot 1 start time)
+                                    </span>
+                                  );
+                                }
+                                return null;
+                              })()}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {deadlineFeedback && (
+                        <div style={{ padding: '10px 14px', marginBottom: '12px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.14)', border: '1px solid rgba(16, 185, 129, 0.4)', color: '#6ee7b7', fontSize: '0.8rem', fontWeight: 600 }}>
+                          {deadlineFeedback}
+                        </div>
+                      )}
+
+                      {registrationsError && (
+                        <div style={{ padding: '12px 14px', marginBottom: '12px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.12)', border: '1px solid rgba(239, 68, 68, 0.35)', color: '#fca5a5', fontSize: '0.82rem' }}>
+                          {registrationsError}
+                        </div>
+                      )}
+
+                      {loadingRegistrations ? (
+                        <div style={{ textAlign: 'center', padding: '40px 0', color: '#a0aec0' }}>
+                          Loading slot registrations...
+                        </div>
+                      ) : !registrationsData?.slots?.length ? (
+                        <div style={{ textAlign: 'center', padding: '40px 0', color: '#a0aec0', fontSize: '0.9rem' }}>
+                          No students have registered yet.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                          {(() => {
+                            const maxSlotNum = Math.max(...registrationsData.slots.map((s) => s.slot_number), 1);
+                            const slotOptionNumbers = Array.from({ length: maxSlotNum + 1 }, (_, i) => i + 1);
+                            return registrationsData.slots.map((slot) => (
+                              <div
+                                key={slot.slot_number}
+                                style={{ padding: '16px', borderRadius: '12px', border: '1px solid rgba(129, 140, 248, 0.25)', background: 'rgba(15, 23, 42, 0.6)' }}
+                              >
+                                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
+                                  <div>
+                                    <strong style={{ color: '#fff', fontSize: '0.95rem' }}>Slot {slot.slot_number}</strong>
+                                    <span style={{ marginLeft: '10px', color: '#fbbf24', fontSize: '0.8rem', fontWeight: 700 }}>
+                                      {formatSubmissionDate(slot.slot_start_at)} – {formatTimeOnly(slot.slot_end_at)}
+                                    </span>
+                                  </div>
+                                  <span style={{ padding: '3px 10px', borderRadius: '999px', background: slot.count > slot.capacity ? 'rgba(245, 158, 11, 0.25)' : 'rgba(99, 102, 241, 0.2)', color: slot.count > slot.capacity ? '#fbbf24' : '#a5b4fc', fontSize: '0.75rem', fontWeight: 700 }}>
+                                    {slot.count} / {slot.capacity} Seats
+                                  </span>
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                  {slot.students.map((st, idx) => {
+                                    const selectedSlot = slotSelections[st.student_id] ?? String(slot.slot_number);
+                                    const isChanged = Number(selectedSlot) !== slot.slot_number;
+                                    const isMoving = movingStudentId === st.student_id;
+                                    return (
+                                      <div
+                                        key={st.id || st.student_id}
+                                        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderRadius: '8px', background: 'rgba(255,255,255,0.03)', fontSize: '0.8rem', color: '#e2e8f0', gap: '8px', flexWrap: 'wrap' }}
+                                      >
+                                        <div>
+                                          <span>
+                                            <strong style={{ color: '#94a3b8', marginRight: '8px' }}>#{idx + 1}</strong>
+                                            {st.full_name} <span style={{ color: '#94a3b8' }}>({st.email})</span>
+                                          </span>
+                                          <div style={{ color: '#94a3b8', fontSize: '0.72rem', marginTop: '2px' }}>
+                                            Registered: {formatSubmissionDate(st.registered_at)}
+                                          </div>
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                          <select
+                                            value={selectedSlot}
+                                            onChange={(e) => setSlotSelections((prev) => ({ ...prev, [st.student_id]: e.target.value }))}
+                                            disabled={isMoving}
+                                            style={{ padding: '5px 8px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(15, 23, 42, 0.95)', color: '#e2e8f0', fontSize: '0.75rem' }}
+                                          >
+                                            {slotOptionNumbers.map((sNum) => (
+                                              <option key={sNum} value={String(sNum)}>
+                                                {getSlotWindowLabel(registrationsData.quiz, sNum)}
+                                              </option>
+                                            ))}
+                                          </select>
+                                          <button
+                                            type="button"
+                                            disabled={!isChanged || isMoving}
+                                            onClick={() => handleMoveStudentSlot(st.student_id, slot.slot_number)}
+                                            style={{ padding: '5px 10px', borderRadius: '6px', border: 'none', background: isChanged ? '#f59e0b' : 'rgba(255,255,255,0.1)', color: isChanged ? '#0f172a' : '#64748b', fontSize: '0.74rem', fontWeight: 800, cursor: isChanged && !isMoving ? 'pointer' : 'not-allowed' }}
+                                          >
+                                            {isMoving ? 'Moving...' : 'Move'}
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ));
+                          })()}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ borderTop: '1px solid rgba(255, 255, 255, 0.1)', paddingTop: '12px', marginTop: '12px', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowRegistrationsModal(false)}
+                        style={{ padding: '8px 20px', borderRadius: '6px', border: '1px solid rgba(255,255,255,0.2)', background: 'transparent', color: '#fff', fontSize: '0.85rem', fontWeight: 'bold', cursor: 'pointer' }}
+                      >
+                        Close
                       </button>
                     </div>
                   </motion.div>
