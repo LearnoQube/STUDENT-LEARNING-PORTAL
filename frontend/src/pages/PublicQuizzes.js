@@ -192,15 +192,15 @@ const PublicQuizzes = () => {
   return (
     <div className="landing-container">
       {/* Banner using Eduleb's section-top style */}
-      <section className="section-top">
+      <section className="section-top public-quizzes-banner">
         <div className="container">
           <div className="row">
             <div className="col-lg-10 offset-lg-1 col-12 text-center">
               <div className="section-top-title">
-                <h1 style={{ color: '#ffffff', fontSize: '48px', fontWeight: '800', fontFamily: '"Jost", sans-serif' }}>
+                <h1 className="public-quizzes-title">
                   Competitive Quizzes
                 </h1>
-                <p style={{ color: '#ebecff', fontSize: '18px', marginTop: '15px', fontWeight: '500', lineHeight: '28px', maxWidth: '650px', margin: '15px auto 0' }}>
+                <p className="public-quizzes-subtitle">
                   Challenge yourself with our online competitive mock exams. Pick a quiz and test your concepts now!
                 </p>
               </div>
@@ -210,7 +210,7 @@ const PublicQuizzes = () => {
       </section>
 
       {/* Main Quizzes List grid */}
-      <section className="quizzes-section" style={{ background: '#f8f9fc' }}>
+      <section className="quizzes-section public-quizzes-section">
         <div className="container">
           {loading ? (
             <div className="quizzes-grid">
@@ -231,44 +231,43 @@ const PublicQuizzes = () => {
               {quizzes.map((quiz) => (
                 <div className="quiz-card-landing" key={quiz.id} style={{ borderBottom: `4px solid ${getSubjectColorHex(quiz.subject)}` }}>
                   <div className="quiz-card-top">
-                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '22px' }}>
+                    <div className="quiz-subject-icon">
                       {renderSubjectIcon(quiz.subject)}
                     </div>
                     <h3>{quiz.title}</h3>
                     <p className="quiz-card-desc">{quiz.description || "A comprehensive test to evaluate conceptual knowledge and understanding."}</p>
                     <div className="quiz-metadata">
                       <span className="meta-item">
-                        <i className="fa-solid fa-circle-question"></i> {quiz.total_questions || 5} Qs
+                        <i className="fa-solid fa-circle-question"></i>
+                        <span>{quiz.total_questions || 5} Qs</span>
                       </span>
                       <span className="meta-item">
-                        <i className="fa-solid fa-clock"></i> {quiz.time_limit_minutes || 15} Mins
+                        <i className="fa-solid fa-clock"></i>
+                        <span>{quiz.time_limit_minutes || 15} Mins</span>
                       </span>
                       {quiz.requires_registration ? (
                         <>
-                          <span className="meta-item" style={{ width: '100%', justifyContent: 'center', marginTop: '6px', color: '#4f46e5', fontWeight: 700 }}>
-                            <i className="fa-regular fa-calendar"></i> Quiz Date: {formatQuizDateFromRegistrationEnd(quiz.registration_end_at, quiz.quiz_date, Boolean(quiz.has_custom_registration_deadline))}
+                          <span className="meta-item meta-item--date">
+                            <i className="fa-regular fa-calendar"></i>
+                            <span>Quiz Date: {formatQuizDateFromRegistrationEnd(quiz.registration_end_at, quiz.quiz_date, Boolean(quiz.has_custom_registration_deadline))}</span>
                           </span>
                           {quiz.registration_end_at && (
                             <span
-                              className="meta-item"
-                              style={{
-                                width: '100%',
-                                justifyContent: 'center',
-                                marginTop: '4px',
-                                color: quiz.registration_open ? '#d97706' : '#dc2626',
-                                fontWeight: 700
-                              }}
+                              className={`meta-item ${quiz.registration_open ? 'meta-item--warning' : 'meta-item--danger'}`}
                             >
-                              <i className="fa-regular fa-clock"></i>{' '}
-                              {quiz.registration_open
-                                ? `Reg. Ends: ${formatSubmissionDate(quiz.registration_end_at)}`
-                                : `Reg. Closed: ${formatSubmissionDate(quiz.registration_end_at)}`}
+                              <i className="fa-regular fa-clock"></i>
+                              <span>
+                                {quiz.registration_open
+                                  ? `Reg. Ends: ${formatSubmissionDate(quiz.registration_end_at)}`
+                                  : `Reg. Closed: ${formatSubmissionDate(quiz.registration_end_at)}`}
+                              </span>
                             </span>
                           )}
                         </>
                       ) : quiz.scheduled_start_at && (
-                        <span className="meta-item" style={{ width: '100%', justifyContent: 'center', marginTop: '6px', color: '#d97706', fontWeight: 700 }}>
-                          <i className="fa-regular fa-calendar"></i> Starts: {formatSubmissionDate(quiz.scheduled_start_at)}
+                        <span className="meta-item meta-item--warning">
+                          <i className="fa-regular fa-calendar"></i>
+                          <span>Starts: {formatSubmissionDate(quiz.scheduled_start_at)}</span>
                         </span>
                       )}
                     </div>

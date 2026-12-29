@@ -13,12 +13,40 @@ import {
   XCircle,
   TrendingUp,
   RotateCcw,
-  Eye
+  Eye,
+  Trophy,
+  Clock
 } from 'lucide-react';
 import AdminLayout from '../layouts/AdminLayout';
 import { useDialog } from '../context/DialogContext';
 import { getApiUrl } from '../services/api';
 import { formatSubmissionDate } from '../utils/dateHelper';
+
+const formatTimeTaken = (seconds, timeTakenMs = null, showSubSecond = false) => {
+  if (showSubSecond && Number.isFinite(timeTakenMs) && timeTakenMs >= 0) {
+    const totalTenths = Math.round(timeTakenMs / 100);
+    const totalWholeSecs = Math.floor(totalTenths / 10);
+    const tenths = totalTenths % 10;
+    const hours = Math.floor(totalWholeSecs / 3600);
+    const minutes = Math.floor((totalWholeSecs % 3600) / 60);
+    const secs = totalWholeSecs % 60;
+    const parts = [];
+    if (hours > 0) parts.push(`${hours}h`);
+    if (minutes > 0) parts.push(`${minutes}m`);
+    parts.push(`${secs}.${tenths}s`);
+    return parts.join(' ');
+  }
+  const safeSecs = Number.isFinite(Number(seconds)) ? Math.max(0, Math.round(Number(seconds))) : 0;
+  if (!safeSecs) return '—';
+  const hours = Math.floor(safeSecs / 3600);
+  const minutes = Math.floor((safeSecs % 3600) / 60);
+  const secs = safeSecs % 60;
+  const parts = [];
+  if (hours > 0) parts.push(`${hours}h`);
+  if (minutes > 0) parts.push(`${minutes}m`);
+  if (secs > 0 || parts.length === 0) parts.push(`${secs}s`);
+  return parts.join(' ');
+};
 
 const AdminQuizPerformance = () => {
   const { subjectName, quizId } = useParams();
@@ -33,10 +61,13 @@ const AdminQuizPerformance = () => {
   const [quiz, setQuiz] = useState(location.state?.quiz || null);
   const [attempts, setAttempts] = useState([]);
   const [solutionsMeta, setSolutionsMeta] = useState({
+    is_competitive: false,
     solutions_released: false,
     all_submitted: false,
     submitted_count: 0,
-    total_assigned: 0
+    total_assigned: 0,
+    total_slots: 0,
+    completed_slots: 0
   });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -91,10 +122,13 @@ const AdminQuizPerformance = () => {
       const attemptsData = await attemptsRes.json();
       setAttempts(attemptsData.attempts || []);
       setSolutionsMeta({
+        is_competitive: Boolean(attemptsData.is_competitive),
         solutions_released: Boolean(attemptsData.solutions_released),
         all_submitted: Boolean(attemptsData.all_submitted),
         submitted_count: attemptsData.submitted_count ?? 0,
-        total_assigned: attemptsData.total_assigned ?? 0
+        total_assigned: attemptsData.total_assigned ?? 0,
+        total_slots: attemptsData.total_slots ?? 0,
+        completed_slots: attemptsData.completed_slots ?? 0
       });
     } catch (err) {
       console.error('Error loading quiz performance:', err);
@@ -240,6 +274,20 @@ const AdminQuizPerformance = () => {
   }, [attempts, searchQuery, statusFilter]);
 
   const unlockedGlobally = solutionsMeta.solutions_released || solutionsMeta.all_submitted;
+  const isCompetitive = Boolean(quiz?.is_competitive || solutionsMeta.is_competitive);
+  const hasAnySlot = attempts.some((a) => a.slot_number !== null && a.slot_number !== undefined);
+  const hasSubSecondTieBreak = useMemo(() => {
+    if (!isCompetitive) return false;
+    return attempts.some((a, idx, arr) => {
+      if (idx === 0) return false;
+      const prev = arr[idx - 1];
+      return (
+        Number(a.marks_obtained) === Number(prev.marks_obtained) &&
+        Number(a.time_taken) === Number(prev.time_taken) &&
+        a.time_taken_ms !== prev.time_taken_ms
+      );
+    });
+  }, [attempts, isCompetitive]);
 
   return (
     <AdminLayout>
@@ -420,15 +468,21 @@ const AdminQuizPerformance = () => {
               </div>
               <div>
                 <p className="text-sm font-extrabold text-slate-800 dark:text-slate-100">
-                  {solutionsMeta.solutions_released
-                    ? 'Solutions Released to Everyone'
-                    : solutionsMeta.all_submitted
-                      ? 'All Assigned Students Submitted — Solutions Unlocked'
-                      : 'Solutions Locked Until All Students Submit'}
+                  {isCompetitive
+                    ? (solutionsMeta.solutions_released
+                        ? 'Results & Solutions Released to Everyone'
+                        : solutionsMeta.all_submitted
+                          ? 'All Students in All Slots Submitted — Results Published'
+                          : 'Results & Solutions Locked Until All Students Finish')
+                    : (solutionsMeta.solutions_released
+                        ? 'Solutions Released to Everyone'
+                        : solutionsMeta.all_submitted
+                          ? 'All Assigned Students Submitted — Solutions Unlocked'
+                          : 'Solutions Locked Until All Students Submit')}
                 </p>
                 <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
                   {solutionsMeta.total_assigned > 0
-                    ? `${solutionsMeta.submitted_count} / ${solutionsMeta.total_assigned} assigned students submitted`
+                    ? `${solutionsMeta.submitted_count} / ${solutionsMeta.total_assigned} ${isCompetitive && solutionsMeta.total_slots > 0 ? 'registered' : 'assigned'} students submitted${isCompetitive && solutionsMeta.total_slots > 0 ? ` • ${solutionsMeta.completed_slots} / ${solutionsMeta.total_slots} slots finished` : ''}`
                     : 'No assigned students recorded yet'}
                 </p>
               </div>
@@ -549,12 +603,19 @@ const AdminQuizPerformance = () => {
                 <table className="w-full min-w-[780px] border-collapse text-left text-xs font-sans">
                   <thead>
                     <tr className="bg-slate-50/80 dark:bg-slate-800/40 text-slate-500 uppercase tracking-widest text-[10px] font-black border-b border-slate-100 dark:border-slate-800 select-none">
+                      {isCompetitive && (
+                        <th className="py-3.5 px-4 text-center whitespace-nowrap">Rank</th>
+                      )}
                       <th className="py-3.5 px-6">Student</th>
+                      {isCompetitive && hasAnySlot && (
+                        <th className="py-3.5 px-3 text-center whitespace-nowrap">Slot</th>
+                      )}
                       <th className="py-3.5 px-4 whitespace-nowrap">Submitted At</th>
                       <th className="py-3.5 px-4 text-center whitespace-nowrap">Score</th>
+                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Time Taken</th>
                       <th className="py-3.5 px-4 text-center whitespace-nowrap">Percentage</th>
                       <th className="py-3.5 px-4 text-center whitespace-nowrap">Status</th>
-                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Solutions</th>
+                      <th className="py-3.5 px-4 text-center whitespace-nowrap">{isCompetitive ? 'Results' : 'Solutions'}</th>
                       <th className="py-3.5 px-6 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
@@ -570,6 +631,35 @@ const AdminQuizPerformance = () => {
                           key={attempt.id}
                           className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                         >
+                          {isCompetitive && (
+                            <td className="py-4 px-4 text-center whitespace-nowrap">
+                              {attempt.position ? (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black font-mono border ${
+                                    attempt.position === 1
+                                      ? 'bg-amber-100 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                                      : attempt.position === 2
+                                        ? 'bg-slate-200 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200'
+                                        : attempt.position === 3
+                                          ? 'bg-orange-100 dark:bg-orange-950/50 border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300'
+                                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                  title={
+                                    attempt.is_tied
+                                      ? 'Tied on marks & time taken'
+                                      : attempt.tie_broken_by_time
+                                        ? 'Tie broken by time taken'
+                                        : undefined
+                                  }
+                                >
+                                  {attempt.position === 1 && <Trophy className="w-3 h-3" />}
+                                  #{attempt.position}
+                                </span>
+                              ) : (
+                                <span className="text-slate-400">—</span>
+                              )}
+                            </td>
+                          )}
                           <td className="py-4 px-6 font-bold text-slate-800 dark:text-slate-100">
                             <button
                               type="button"
@@ -585,11 +675,22 @@ const AdminQuizPerformance = () => {
                               </span>
                             </button>
                           </td>
+                          {isCompetitive && hasAnySlot && (
+                            <td className="py-4 px-3 text-center font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                              {attempt.slot_number ? `Slot ${attempt.slot_number}` : '—'}
+                            </td>
+                          )}
                           <td className="py-4 px-4 font-semibold text-slate-600 dark:text-slate-400 font-mono text-[11px] whitespace-nowrap">
                             {formattedDate}
                           </td>
                           <td className="py-4 px-4 text-center font-bold font-mono text-sm whitespace-nowrap">
                             {attempt.marks_obtained} / {attempt.total_marks}
+                          </td>
+                          <td className="py-4 px-4 text-center font-mono text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1">
+                              <Clock className="w-3 h-3 text-slate-400" />
+                              {formatTimeTaken(attempt.time_taken, attempt.time_taken_ms, hasSubSecondTieBreak)}
+                            </span>
                           </td>
                           <td className="py-4 px-4 text-center font-extrabold font-mono text-sm whitespace-nowrap">
                             <span
@@ -700,11 +801,19 @@ const AdminQuizPerformance = () => {
                           onClick={() => handleOpenResponse(attempt)}
                           className="text-left min-w-0 cursor-pointer"
                         >
-                          <p className="text-sm font-extrabold text-slate-800 dark:text-slate-100 break-words">
-                            {studentName}
-                          </p>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {isCompetitive && attempt.position && (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[10px] font-black font-mono">
+                                #{attempt.position}
+                              </span>
+                            )}
+                            <p className="text-sm font-extrabold text-slate-800 dark:text-slate-100 break-words">
+                              {studentName}
+                            </p>
+                          </div>
                           <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 break-all mt-0.5">
                             {studentEmail}
+                            {isCompetitive && attempt.slot_number ? ` • Slot ${attempt.slot_number}` : ''}
                           </p>
                         </button>
                         <span
@@ -777,7 +886,7 @@ const AdminQuizPerformance = () => {
                       </div>
 
                       <p className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                        Submitted: {formattedDate}
+                        Submitted: {formattedDate} • Time: {formatTimeTaken(attempt.time_taken, attempt.time_taken_ms, hasSubSecondTieBreak)}
                       </p>
 
                       <div className="flex items-center gap-2 pt-1">
