@@ -8,9 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash2,
-  FileSpreadsheet,
   FileText,
-  Eye,
   RefreshCw,
   Upload
 } from 'lucide-react';
@@ -20,9 +18,8 @@ import {
   STANDARD_CLASS_OPTIONS,
   toClassArray
 } from '../components/dashboard/MultiClassSelect';
-import MaterialViewerModal from '../components/MaterialViewerModal';
 import { useDialog } from '../context/DialogContext';
-import { getApiUrl } from '../services/api';
+import { materialAPI, getApiUrl } from '../services/api';
 
 const VALID_SUBJECTS = ['TELUGU', 'HINDI', 'ENGLISH', 'SOCIAL', 'PHYSICS', 'CHEMISTRY', 'BIOLOGY', 'MATHS'];
 
@@ -88,7 +85,8 @@ const AdminSubjectMaterials = () => {
   const [materialTypeFilter, setMaterialTypeFilter] = useState('All');
   const [materialVisFilter, setMaterialVisFilter] = useState('All');
   const [materialPage, setMaterialPage] = useState(1);
-  const [previewMaterial, setPreviewMaterial] = useState(null);
+  const [selectedMaterialIds, setSelectedMaterialIds] = useState([]);
+  const [deletingBulkMaterials, setDeletingBulkMaterials] = useState(false);
 
   useEffect(() => {
     const classParam = searchParams.get('class');
@@ -129,6 +127,8 @@ const AdminSubjectMaterials = () => {
           downloads: 0
         }));
         setMaterials(mappedMaterials);
+        const validIds = new Set(mappedMaterials.map((m) => m.id));
+        setSelectedMaterialIds((prev) => prev.filter((id) => validIds.has(id)));
       }
     } catch (err) {
       console.error('Error fetching backend materials:', err);
@@ -144,6 +144,7 @@ const AdminSubjectMaterials = () => {
       return;
     }
     setMaterials([]);
+    setSelectedMaterialIds([]);
     setMaterialPage(1);
     loadRealMaterials();
   }, [currentSubject, isValid, navigate, loadRealMaterials]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -157,57 +158,67 @@ const AdminSubjectMaterials = () => {
   const handleSelectClass = (cls) => {
     setSelectedClass(cls);
     setMaterialPage(1);
+    setSelectedMaterialIds([]);
     const nextParams = new URLSearchParams(searchParams);
     nextParams.set('class', cls);
     setSearchParams(nextParams, { replace: true, state: { preserveScroll: true } });
   };
 
-  const handleToggleMaterialVisibility = async (material) => {
-    const currentVisibility = material.visibility || 'Premium Only';
-    const nextVisibility = currentVisibility === 'Public' ? 'Premium Only' : 'Public';
-    try {
-      const response = await fetch(`${getApiUrl()}/materials/${material.id}`, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('token')}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ visibility: nextVisibility })
-      });
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || 'Failed to update material visibility');
-      }
-      loadRealMaterials(true);
-    } catch (error) {
-      showAlert('Error updating visibility: ' + error.message, 'error');
+  const handleOpenMaterialDetail = (material) => {
+    if (!material?.id) return;
+    const params = new URLSearchParams();
+    params.set('class', selectedClass);
+    const qs = params.toString();
+    const backTo = `/admin/subject/${subjectSlug}/materials?${qs}`;
+    navigate(`/admin/subject/${subjectSlug}/materials/${material.id}?${qs}`, {
+      state: { backTo, material }
+    });
+  };
+
+  const toggleMaterialSelection = (materialId) => {
+    setSelectedMaterialIds((prev) =>
+      prev.includes(materialId) ? prev.filter((id) => id !== materialId) : [...prev, materialId]
+    );
+  };
+
+  const areAllTargetMaterialsSelected = (targetList) =>
+    targetList.length > 0 && targetList.every((m) => selectedMaterialIds.includes(m.id));
+
+  const toggleSelectAllTargetMaterials = (targetList) => {
+    if (targetList.length === 0) return;
+    const targetIds = targetList.map((m) => m.id);
+    const allSelected = targetIds.every((id) => selectedMaterialIds.includes(id));
+    if (allSelected) {
+      const targetSet = new Set(targetIds);
+      setSelectedMaterialIds((prev) => prev.filter((id) => !targetSet.has(id)));
+    } else {
+      setSelectedMaterialIds((prev) => [...new Set([...prev, ...targetIds])]);
     }
   };
 
-  const handleDeleteMaterial = async (materialId) => {
+  const handleBulkDeleteMaterials = async () => {
+    if (selectedMaterialIds.length === 0 || deletingBulkMaterials) return;
+    const count = selectedMaterialIds.length;
     const confirmed = await showConfirm({
-      title: 'Delete Material?',
-      message: 'Are you sure you want to delete this material? This action cannot be undone.',
-      confirmText: 'Yes, Delete',
+      title: 'Delete Selected Materials?',
+      message: `Are you sure you want to delete ${count} selected material(s)? This action cannot be undone.`,
+      confirmText: `Delete ${count} Material${count > 1 ? 's' : ''}`,
       cancelText: 'Cancel',
       variant: 'danger'
     });
     if (!confirmed) return;
 
+    setDeletingBulkMaterials(true);
     try {
-      const response = await fetch(`${getApiUrl()}/materials/${materialId}`, {
-        method: 'DELETE',
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      if (!response.ok) {
-        throw new Error('Failed to delete material');
-      }
-      showAlert('Material deleted successfully', 'success');
-      loadRealMaterials(true);
+      const res = await materialAPI.bulkDeleteMaterials(selectedMaterialIds);
+      setSelectedMaterialIds([]);
+      setMaterialPage(1);
+      showAlert(res.data?.message || `${count} material(s) deleted successfully`, 'success');
+      await loadRealMaterials(true);
     } catch (error) {
-      showAlert('Error deleting material: ' + error.message, 'error');
+      showAlert('Error deleting selected materials: ' + (error.response?.data?.error || error.message), 'error');
+    } finally {
+      setDeletingBulkMaterials(false);
     }
   };
 
@@ -227,91 +238,6 @@ const AdminSubjectMaterials = () => {
   });
   const totalMaterialPages = Math.max(1, Math.ceil(filteredMaterials.length / 5));
   const paginatedMaterials = filteredMaterials.slice((materialPage - 1) * 5, materialPage * 5);
-
-  const downloadMaterialsExcel = () => {
-    const headers = ['Material Title', 'Type', 'Chapter', 'Visibility'];
-    const rows = filteredMaterials.map((mat) => [
-      `"${mat.title}"`,
-      `"${mat.type || 'PDF'}"`,
-      `"${mat.chapter || 'N/A'}"`,
-      `"${mat.visibility || 'Premium Only'}"`
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute(
-      'download',
-      `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_StudyMaterials.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const downloadMaterialsPDF = () => {
-    const printWindow = window.open('', '_blank');
-    const printContent = `
-      <html>
-        <head>
-          <title>${currentSubject} - ${selectedClass} Study Materials Report</title>
-          <style>
-            body { font-family: 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #0f172a; }
-            h1 { margin-bottom: 5px; font-size: 26px; color: #a855f7; }
-            p { margin-top: 0; margin-bottom: 30px; font-size: 14px; color: #64748b; }
-            table { width: 100%; border-collapse: collapse; margin-top: 15px; }
-            th, td { padding: 12px 15px; text-align: left; font-size: 12px; border-bottom: 1px solid #e2e8f0; }
-            th { background-color: #f8fafc; font-weight: bold; color: #475569; text-transform: uppercase; letter-spacing: 0.05em; }
-            .badge { display: inline-block; padding: 4px 10px; border-radius: 9999px; font-size: 10px; font-weight: bold; text-transform: uppercase; }
-            .premium { background-color: #e0e7ff; color: #4338ca; }
-            .public { background-color: #dcfce7; color: #15803d; }
-          </style>
-        </head>
-        <body>
-          <h1>LearnoQube - ${currentSubject} (${selectedClass}) Study Materials</h1>
-          <p>Materials Inventory List — Generated on ${new Date().toLocaleDateString()}</p>
-          <table>
-            <thead>
-              <tr>
-                <th>Material Title</th>
-                <th>Type</th>
-                <th>Chapter</th>
-                <th>Visibility</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${filteredMaterials
-                .map(
-                  (mat) => `
-                <tr>
-                  <td><strong>${mat.title}</strong></td>
-                  <td>${mat.type || 'PDF'}</td>
-                  <td>Unit ${mat.chapter || 'N/A'}</td>
-                  <td>
-                    <span class="badge ${
-                      (mat.visibility || 'Premium Only') === 'Public' ? 'public' : 'premium'
-                    }">${mat.visibility || 'Premium Only'}</span>
-                  </td>
-                </tr>
-              `
-                )
-                .join('')}
-            </tbody>
-          </table>
-          <script>
-            window.onload = function() {
-              window.print();
-              window.onafterprint = function() { window.close(); };
-            };
-          </script>
-        </body>
-      </html>
-    `;
-    printWindow.document.write(printContent);
-    printWindow.document.close();
-  };
 
   if (!isValid) return null;
 
@@ -420,33 +346,13 @@ const AdminSubjectMaterials = () => {
           className="rounded-3xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas overflow-hidden"
         >
           <div className="p-6 border-b border-slate-100 dark:border-indigo-950/25 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">
-                  {currentSubject} • {selectedClass} Database
-                </span>
-                <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
-                  Study Materials Database
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={downloadMaterialsExcel}
-                  className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[10px] font-black bg-indigo-55/40 dark:bg-indigo-950/30 text-indigo-650 dark:text-indigo-400 hover:bg-indigo-100/50 transition-all border border-indigo-100 dark:border-indigo-900/30 shrink-0"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5" />
-                  Excel
-                </button>
-                <button
-                  type="button"
-                  onClick={downloadMaterialsPDF}
-                  className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[10px] font-black bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition-all border border-slate-200 dark:border-slate-880 shrink-0"
-                >
-                  <FileText className="w-3.5 h-3.5" />
-                  PDF
-                </button>
-              </div>
+            <div className="space-y-1">
+              <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">
+                {currentSubject} • {selectedClass} Database
+              </span>
+              <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
+                Study Materials Database
+              </h3>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
@@ -520,78 +426,110 @@ const AdminSubjectMaterials = () => {
             </div>
           ) : (
             <>
-              <div className="overflow-x-auto w-full">
-                <table className="w-full border-collapse text-left text-xs font-medium font-sans">
+              {(filteredMaterials.length > 0 || selectedMaterialIds.length > 0) && (
+                <div className="px-6 py-3 border-b border-slate-100 dark:border-indigo-950/20 bg-slate-50/40 dark:bg-slate-950/30 flex flex-wrap items-center gap-2">
+                  {filteredMaterials.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSelectAllTargetMaterials(filteredMaterials)}
+                      className="py-1.5 px-3 rounded-lg text-[10px] font-black bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition-all border border-slate-200 dark:border-slate-800 shrink-0"
+                    >
+                      {areAllTargetMaterialsSelected(filteredMaterials)
+                        ? 'Deselect All'
+                        : `Select All (${filteredMaterials.length})`}
+                    </button>
+                  )}
+                  {selectedMaterialIds.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedMaterialIds([])}
+                        className="py-1.5 px-3 rounded-lg text-[10px] font-black bg-white dark:bg-slate-950 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-all border border-slate-200 dark:border-slate-800 shrink-0"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingBulkMaterials}
+                        onClick={handleBulkDeleteMaterials}
+                        className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[10px] font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white transition-all shadow-sm shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {deletingBulkMaterials ? 'Deleting...' : `Delete Selected (${selectedMaterialIds.length})`}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="w-full">
+                <table className="full-width-list-table w-full border-collapse text-left text-xs font-medium font-sans">
                   <thead className="sticky top-0 z-10 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur-md">
                     <tr className="border-b border-slate-100 dark:border-indigo-950/20 text-slate-500 uppercase tracking-widest select-none">
-                      <th className="py-4 px-6 font-extrabold">Material Title &amp; Chapter</th>
-                      <th className="py-4 px-6 font-extrabold">Type</th>
-                      <th className="py-4 px-6 font-extrabold">Visibility</th>
-                      <th className="py-4 px-6 font-extrabold text-center">Actions</th>
+                      <th className="py-4 pl-6 pr-2 w-10">
+                        <input
+                          type="checkbox"
+                          aria-label="Select all materials on page"
+                          checked={areAllTargetMaterialsSelected(paginatedMaterials)}
+                          onChange={() => toggleSelectAllTargetMaterials(paginatedMaterials)}
+                          disabled={paginatedMaterials.length === 0}
+                          className="w-3.5 h-3.5 rounded accent-indigo-600 cursor-pointer"
+                        />
+                      </th>
+                      <th className="py-4 px-4 sm:px-6 font-extrabold">Material Title &amp; Chapter</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-900 text-slate-655 dark:text-slate-355 bg-white dark:bg-[#0f172a]/95">
                     {paginatedMaterials.length > 0 ? (
-                      paginatedMaterials.map((mat) => (
-                        <tr
-                          key={mat.id}
-                          className="hover:bg-slate-50/50 dark:hover:bg-slate-900/35 transition-all duration-150"
-                        >
-                          <td className="py-3.5 px-6 font-bold text-slate-850 dark:text-slate-200">
-                            <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-slate-900 border border-rose-100 dark:border-indigo-950/40 flex items-center justify-center font-bold text-xs text-rose-550 dark:text-rose-455 shadow-sm shrink-0">
-                                <FileText className="w-3.5 h-3.5 text-rose-550" />
-                              </div>
-                              <div>
-                                <span>{mat.title}</span>
-                                <span className="block text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase mt-0.5">
-                                  Chapter {mat.chapter || '1'} • {mat.class || 'All Classes'}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-6 text-slate-550 dark:text-slate-400 font-semibold">
-                            {mat.type || 'PDF'}
-                          </td>
-                          <td className="py-3.5 px-6 font-semibold">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleMaterialVisibility(mat)}
-                              title="Click to toggle Free / Premium"
-                              className={`inline-block px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-center whitespace-nowrap transition-opacity hover:opacity-80 cursor-pointer ${
-                                (mat.visibility || 'Premium Only') === 'Public'
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-450 border border-emerald-100 dark:border-emerald-900/30'
-                                  : 'bg-indigo-50 dark:bg-indigo-950/20 text-indigo-650 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/30'
-                              }`}
-                            >
-                              {(mat.visibility || 'Premium Only') === 'Public' ? 'Free (Public)' : 'Premium Only'}
-                            </button>
-                          </td>
-                          <td className="py-3.5 px-6 text-center">
-                            <div className="flex items-center justify-center gap-2">
+                      paginatedMaterials.map((mat) => {
+                        const isSelected = selectedMaterialIds.includes(mat.id);
+                        return (
+                          <tr
+                            key={mat.id}
+                            className={`transition-all duration-150 ${
+                              isSelected
+                                ? 'bg-indigo-50/50 dark:bg-indigo-950/25'
+                                : 'hover:bg-slate-50/50 dark:hover:bg-slate-900/35'
+                            }`}
+                          >
+                            <td className="py-3.5 pl-6 pr-2 align-middle">
+                              <input
+                                type="checkbox"
+                                aria-label={`Select ${mat.title}`}
+                                checked={isSelected}
+                                onChange={() => toggleMaterialSelection(mat.id)}
+                                className="w-3.5 h-3.5 rounded accent-indigo-600 cursor-pointer"
+                              />
+                            </td>
+                            <td className="py-3.5 px-4 sm:px-6 font-bold text-slate-850 dark:text-slate-200">
                               <button
                                 type="button"
-                                onClick={() => setPreviewMaterial(mat)}
-                                className="p-1.5 rounded-md hover:bg-indigo-50 dark:hover:bg-indigo-950/30 text-slate-550 hover:text-indigo-600 transition-colors duration-150"
-                                title="Preview Material"
+                                onClick={() => handleOpenMaterialDetail(mat)}
+                                className="w-full flex items-center justify-between gap-3 text-left group cursor-pointer"
                               >
-                                <Eye className="w-3.5 h-3.5" />
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-8 h-8 rounded-lg bg-rose-50 dark:bg-slate-900 border border-rose-100 dark:border-indigo-950/40 flex items-center justify-center font-bold text-xs text-rose-550 dark:text-rose-455 shadow-sm shrink-0 group-hover:bg-indigo-50 group-hover:border-indigo-200 transition-colors">
+                                    <FileText className="w-3.5 h-3.5 text-rose-550 group-hover:text-indigo-600 transition-colors" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <span className="block break-words group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                      {mat.title}
+                                    </span>
+                                    <span className="block text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase mt-0.5">
+                                      Chapter {mat.chapter || '1'} • {mat.class || 'All Classes'}
+                                    </span>
+                                  </div>
+                                </div>
+                                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 group-hover:translate-x-0.5 transition-all shrink-0" />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteMaterial(mat.id)}
-                                className="p-1.5 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/20 text-slate-550 hover:text-rose-655 transition-colors duration-150"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
+                            </td>
+                          </tr>
+                        );
+                      })
                     ) : (
                       <tr>
                         <td
-                          colSpan="4"
+                          colSpan="2"
                           className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10"
                         >
                           <span>No study materials found for {selectedClass} matching current filters.</span>
@@ -646,13 +584,6 @@ const AdminSubjectMaterials = () => {
           )}
         </motion.div>
       </div>
-
-      {previewMaterial && (
-        <MaterialViewerModal
-          material={previewMaterial}
-          onClose={() => setPreviewMaterial(null)}
-        />
-      )}
     </AdminLayout>
   );
 };

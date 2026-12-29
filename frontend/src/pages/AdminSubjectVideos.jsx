@@ -7,8 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Trash2,
-  FileSpreadsheet,
-  FileText,
   Play,
   Video,
   ListVideo,
@@ -205,6 +203,20 @@ const AdminSubjectVideos = () => {
     });
   };
 
+  const handleOpenVideoDetail = (video) => {
+    if (!video?.id) return;
+    const params = new URLSearchParams();
+    params.set('class', selectedClass);
+    if (selectedPlaylist && selectedPlaylist !== 'All') {
+      params.set('playlist', selectedPlaylist);
+    }
+    const qs = params.toString();
+    const backTo = `/admin/subject/${subjectSlug}/videos?${qs}`;
+    navigate(`/admin/subject/${subjectSlug}/videos/${video.id}?${qs}`, {
+      state: { backTo, video }
+    });
+  };
+
   const toggleVideoSelection = (videoId) => {
     setSelectedVideoIds((prev) =>
       prev.includes(videoId) ? prev.filter((id) => id !== videoId) : [...prev, videoId]
@@ -249,28 +261,6 @@ const AdminSubjectVideos = () => {
       showAlert('Error deleting selected videos: ' + (error.response?.data?.error || error.message), 'error');
     } finally {
       setDeletingBulkVideos(false);
-    }
-  };
-
-  const handleToggleVideoVisibility = async (video) => {
-    const currentVisibility = video.visibility || 'Premium Only';
-    const nextVisibility = currentVisibility === 'Public' ? 'Premium Only' : 'Public';
-    try {
-      const response = await fetch(`${getApiUrl()}/videos/${video.id}`, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${localStorage.getItem('token')}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ visibility: nextVisibility })
-      });
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error || 'Failed to update video visibility');
-      }
-      loadRealVideos(true);
-    } catch (error) {
-      showAlert('Error updating visibility: ' + error.message, 'error');
     }
   };
 
@@ -377,97 +367,6 @@ const AdminSubjectVideos = () => {
     const start = Math.max(1, Math.min(videoPage - 2, totalVideoPages - maxButtons + 1));
     return Array.from({ length: maxButtons }, (_, i) => start + i);
   })();
-
-  const downloadVideosExcel = () => {
-    const headers = ['Video Title', 'Chapter/Unit', 'Duration', 'Type', 'Visibility', 'URL/Link'];
-    const rows = filteredVideos.map((vid) => [
-      `"${vid.title}"`,
-      `"${vid.chapter || 'N/A'}"`,
-      `"${vid.duration}"`,
-      `"${vid.type}"`,
-      `"${vid.visibility || 'Premium Only'}"`,
-      `"${vid.url}"`
-    ]);
-
-    const csvContent = [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute(
-      'download',
-      `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_VideoLectures.csv`
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const downloadVideosPDF = () => {
-    const printWindow = window.open('', '_blank');
-    const printContent = `
-      <html>
-        <head>
-          <title>${currentSubject} - ${selectedClass} Video Lectures Report</title>
-          <style>
-            body { font-family: 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #0f172a; }
-            h1 { margin-bottom: 5px; font-size: 26px; color: #6366f1; }
-            p { margin-top: 0; margin-bottom: 30px; font-size: 14px; color: #64748b; }
-            table { width: 100%; border-collapse: collapse; margin-top: 15px; }
-            th, td { padding: 12px 15px; text-align: left; font-size: 12px; border-bottom: 1px solid #e2e8f0; }
-            th { background-color: #f8fafc; font-weight: bold; color: #475569; text-transform: uppercase; letter-spacing: 0.05em; }
-            .badge { display: inline-block; padding: 4px 10px; border-radius: 9999px; font-size: 10px; font-weight: bold; text-transform: uppercase; }
-            .premium { background-color: #e0e7ff; color: #4338ca; }
-            .public { background-color: #dcfce7; color: #15803d; }
-          </style>
-        </head>
-        <body>
-          <h1>LearnoQube - ${currentSubject} (${selectedClass}) Video Lectures</h1>
-          <p>Video Inventory list — Generated on ${new Date().toLocaleDateString()}</p>
-          <table>
-            <thead>
-              <tr>
-                <th>Lecture Title</th>
-                <th>Chapter</th>
-                <th>Duration</th>
-                <th>Type</th>
-                <th>Visibility</th>
-                <th>URL</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${filteredVideos
-                .map(
-                  (vid) => `
-                <tr>
-                  <td><strong>${vid.title}</strong></td>
-                  <td>Unit ${vid.chapter || 'N/A'}</td>
-                  <td>${vid.duration}</td>
-                  <td>${vid.type}</td>
-                  <td>
-                    <span class="badge ${
-                      (vid.visibility || 'Premium Only') === 'Public' ? 'public' : 'premium'
-                    }">${vid.visibility || 'Premium Only'}</span>
-                  </td>
-                  <td>${vid.url}</td>
-                </tr>
-              `
-                )
-                .join('')}
-            </tbody>
-          </table>
-          <script>
-            window.onload = function() {
-              window.print();
-              window.onafterprint = function() { window.close(); };
-            };
-          </script>
-        </body>
-      </html>
-    `;
-    printWindow.document.write(printContent);
-    printWindow.document.close();
-  };
 
   if (!isValid) return null;
 
@@ -940,55 +839,13 @@ const AdminSubjectVideos = () => {
             {/* Lectures Inventory Database Table */}
             <div className="rounded-3xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas overflow-hidden">
               <div className="p-6 border-b border-slate-100 dark:border-indigo-950/25 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">
-                      {currentSubject} • {selectedClass} Database
-                    </span>
-                    <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
-                      Lectures Inventory Database
-                    </h3>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {filteredVideos.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => toggleSelectAllTargetVideos(filteredVideos)}
-                        className="py-1.5 px-3 rounded-lg text-[10px] font-black bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition-all border border-slate-200 dark:border-slate-800 shrink-0"
-                      >
-                        {areAllTargetVideosSelected(filteredVideos)
-                          ? 'Deselect All'
-                          : `Select All (${filteredVideos.length})`}
-                      </button>
-                    )}
-                    {selectedVideoIds.length > 0 && (
-                      <button
-                        type="button"
-                        disabled={deletingBulkVideos}
-                        onClick={handleBulkDeleteVideos}
-                        className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[10px] font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white transition-all shadow-sm shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        {deletingBulkVideos ? 'Deleting...' : `Delete Selected (${selectedVideoIds.length})`}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={downloadVideosExcel}
-                      className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[10px] font-black bg-indigo-55/40 dark:bg-indigo-950/30 text-indigo-650 dark:text-indigo-400 hover:bg-indigo-100/50 transition-all border border-indigo-100 dark:border-indigo-900/30 shrink-0"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      Excel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={downloadVideosPDF}
-                      className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[10px] font-black bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition-all border border-slate-200 dark:border-slate-880 shrink-0"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      PDF
-                    </button>
-                  </div>
+                <div className="space-y-1">
+                  <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">
+                    {currentSubject} • {selectedClass} Database
+                  </span>
+                  <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
+                    Lectures Inventory Database
+                  </h3>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
@@ -1051,8 +908,44 @@ const AdminSubjectVideos = () => {
                 </div>
               </div>
 
-              <div className="overflow-x-auto w-full">
-                <table className="w-full border-collapse text-left text-xs font-medium font-sans">
+              {(filteredVideos.length > 0 || selectedVideoIds.length > 0) && (
+                <div className="px-6 py-3 border-b border-slate-100 dark:border-indigo-950/20 bg-slate-50/40 dark:bg-slate-950/30 flex flex-wrap items-center gap-2">
+                  {filteredVideos.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => toggleSelectAllTargetVideos(filteredVideos)}
+                      className="py-1.5 px-3 rounded-lg text-[10px] font-black bg-slate-100 dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800 transition-all border border-slate-200 dark:border-slate-800 shrink-0"
+                    >
+                      {areAllTargetVideosSelected(filteredVideos)
+                        ? 'Deselect All'
+                        : `Select All (${filteredVideos.length})`}
+                    </button>
+                  )}
+                  {selectedVideoIds.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedVideoIds([])}
+                        className="py-1.5 px-3 rounded-lg text-[10px] font-black bg-white dark:bg-slate-950 text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-all border border-slate-200 dark:border-slate-800 shrink-0"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingBulkVideos}
+                        onClick={handleBulkDeleteVideos}
+                        className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg text-[10px] font-black bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white transition-all shadow-sm shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        {deletingBulkVideos ? 'Deleting...' : `Delete Selected (${selectedVideoIds.length})`}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="w-full">
+                <table className="full-width-list-table w-full border-collapse text-left text-xs font-medium font-sans">
                   <thead className="sticky top-0 z-10 bg-slate-50/90 dark:bg-slate-950/90 backdrop-blur-md">
                     <tr className="border-b border-slate-100 dark:border-indigo-950/20 text-slate-500 uppercase tracking-widest select-none">
                       <th className="py-4 pl-6 pr-2 w-10">
@@ -1065,12 +958,7 @@ const AdminSubjectVideos = () => {
                           className="w-3.5 h-3.5 rounded accent-indigo-600 cursor-pointer"
                         />
                       </th>
-                      <th className="py-4 px-6 font-extrabold">Lecture Title &amp; Unit</th>
-                      <th className="py-4 px-6 font-extrabold">Type</th>
-                      <th className="py-4 px-6 font-extrabold">Duration</th>
-                      <th className="py-4 px-6 font-extrabold">Visibility</th>
-                      <th className="py-4 px-6 font-extrabold">URL Address</th>
-                      <th className="py-4 px-6 font-extrabold text-center">Actions</th>
+                      <th className="py-4 px-4 sm:px-6 font-extrabold">Lecture Title &amp; Unit</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-900 text-slate-655 dark:text-slate-355 bg-white dark:bg-[#0f172a]/95">
@@ -1086,7 +974,7 @@ const AdminSubjectVideos = () => {
                                 : 'hover:bg-slate-50/50 dark:hover:bg-slate-900/35'
                             }`}
                           >
-                            <td className="py-3.5 pl-6 pr-2">
+                            <td className="py-3.5 pl-6 pr-2 align-middle">
                               <input
                                 type="checkbox"
                                 aria-label={`Select ${vid.title}`}
@@ -1095,67 +983,27 @@ const AdminSubjectVideos = () => {
                                 className="w-3.5 h-3.5 rounded accent-indigo-600 cursor-pointer"
                               />
                             </td>
-                            <td className="py-3.5 px-6 font-bold text-slate-850 dark:text-slate-200">
-                              <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-slate-900 border border-blue-100 dark:border-indigo-950/40 flex items-center justify-center font-bold text-xs text-blue-650 dark:text-blue-400 shadow-sm shrink-0">
-                                  <Play className="w-3.5 h-3.5 text-blue-650 dark:text-blue-400" />
-                                </div>
-                                <div>
-                                  <span>{vid.title}</span>
-                                  <span className="block text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase mt-0.5">
-                                    Chapter {vid.chapter || '1'} • {vid.class || 'All Classes'}
-                                  </span>
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-3.5 px-6 text-slate-550 dark:text-slate-400 font-semibold">
-                              <span
-                                className={`inline-block px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-center w-20 ${
-                                  vid.type === 'Live'
-                                    ? 'bg-amber-50 dark:bg-amber-955/20 text-amber-600 dark:text-amber-450 border border-amber-100 dark:border-amber-900/30'
-                                    : 'bg-indigo-50 dark:bg-indigo-950/20 text-indigo-600 dark:text-indigo-455 border border-indigo-100 dark:border-indigo-900/30'
-                                }`}
-                              >
-                                {vid.type}
-                              </span>
-                            </td>
-                            <td className="py-3.5 px-6 font-mono font-bold text-slate-600 dark:text-slate-400">
-                              {vid.duration}
-                            </td>
-                            <td className="py-3.5 px-6 font-semibold">
+                            <td className="py-3.5 px-4 sm:px-6 font-bold text-slate-850 dark:text-slate-200">
                               <button
                                 type="button"
-                                onClick={() => handleToggleVideoVisibility(vid)}
-                                title="Click to toggle Free / Premium"
-                                className={`inline-block px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-center whitespace-nowrap transition-opacity hover:opacity-80 cursor-pointer ${
-                                  (vid.visibility || 'Premium Only') === 'Public'
-                                    ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-450 border border-emerald-100 dark:border-emerald-900/30'
-                                    : 'bg-indigo-50 dark:bg-indigo-950/20 text-indigo-655 dark:text-indigo-400 border border-indigo-100 dark:border-indigo-900/30'
-                                }`}
+                                onClick={() => handleOpenVideoDetail(vid)}
+                                className="w-full flex items-center justify-between gap-3 text-left group cursor-pointer"
                               >
-                                {(vid.visibility || 'Premium Only') === 'Public' ? 'Free (Public)' : 'Premium Only'}
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-slate-900 border border-blue-100 dark:border-indigo-950/40 flex items-center justify-center font-bold text-xs text-blue-650 dark:text-blue-400 shadow-sm shrink-0 group-hover:bg-indigo-50 group-hover:border-indigo-200 transition-colors">
+                                    <Play className="w-3.5 h-3.5 text-blue-650 dark:text-blue-400" />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <span className="block break-words group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                      {vid.title}
+                                    </span>
+                                    <span className="block text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase mt-0.5">
+                                      Chapter {vid.chapter || '1'} • {vid.class || 'All Classes'}
+                                    </span>
+                                  </div>
+                                </div>
+                                <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-500 group-hover:translate-x-0.5 transition-all shrink-0" />
                               </button>
-                            </td>
-                            <td className="py-3.5 px-6 text-slate-550 dark:text-slate-455 font-mono truncate max-w-[150px]">
-                              {vid.url}
-                            </td>
-                            <td className="py-3.5 px-6 text-center">
-                              <div className="flex items-center justify-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => handlePlayVideo(vid)}
-                                  className="p-1.5 rounded-md hover:bg-indigo-50 dark:hover:bg-indigo-950/30 text-slate-500 hover:text-indigo-650 transition-colors duration-150"
-                                >
-                                  <Play className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteVideo(vid.id)}
-                                  className="p-1.5 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/20 text-slate-500 hover:text-rose-650 transition-colors duration-150"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
                             </td>
                           </tr>
                         );
@@ -1163,7 +1011,7 @@ const AdminSubjectVideos = () => {
                     ) : (
                       <tr>
                         <td
-                          colSpan="7"
+                          colSpan="2"
                           className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10"
                         >
                           <span>No lectures found for {selectedClass} matching current filters.</span>
