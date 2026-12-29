@@ -39,22 +39,12 @@ function Footer() {
               </ul>
             </div>
 
-            {/* Column 3: Courses Support */}
-            <div className="footer-links-col">
-              <h4>Courses Support</h4>
-              <ul>
-                <li><Link to="/#courses">Telugu Support</Link></li>
-                <li><Link to="/#courses">Hindi Support</Link></li>
-                <li><Link to="/#courses">Maths & Science</Link></li>
-              </ul>
-            </div>
-
-            {/* Column 4: Contact Info */}
+            {/* Column 3: Contact Info */}
             <div className="footer-contact-col">
               <h4>Contact Info</h4>
               <div className="footer-contact-item">
                 <i className="fa-solid fa-envelope"></i>
-                <p><b>Email:</b> <a href="mailto:contact@learnoqube.edu">contact@learnoqube.edu</a></p>
+                <p><b>Email:</b> <a href="mailto:supportlearnoqube@gmail.com">supportlearnoqube@gmail.com</a></p>
               </div>
               <div className="footer-contact-item">
                 <i className="fa-solid fa-phone"></i>
