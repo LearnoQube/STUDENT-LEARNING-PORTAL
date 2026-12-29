@@ -1,21 +1,49 @@
 const express = require('express');
 const supabase = require('../utils/supabase');
+const { getQuizSolutionStatus } = require('../utils/quizSolutions');
 
 const router = express.Router();
+
+// Filter out unpublished competitive quiz attempts so marks are never leaked early
+const filterPublishedLeaderboardAttempts = async (attempts = []) => {
+  const competitiveQuizIds = Array.from(
+    new Set(
+      (attempts || [])
+        .filter((a) => a.quizzes?.is_competitive && a.quiz_id)
+        .map((a) => a.quiz_id)
+    )
+  );
+  if (competitiveQuizIds.length === 0) return attempts || [];
+
+  const publishedMap = {};
+  await Promise.all(
+    competitiveQuizIds.map(async (quizId) => {
+      const status = await getQuizSolutionStatus(supabase, quizId, null, { isAdmin: false, hasSubmitted: true });
+      publishedMap[quizId] = Boolean(status.solutionsReleased || status.allSubmitted);
+    })
+  );
+
+  return (attempts || []).filter((a) => {
+    if (!a.quizzes?.is_competitive) return true;
+    return Boolean(publishedMap[a.quiz_id]);
+  });
+};
 
 // Get Leaderboard
 router.get('/', async (req, res) => {
   try {
     // Query to get student rankings based on quiz performance
-    const { data, error } = await supabase
+    const { data: rawData, error } = await supabase
       .from('quiz_attempts')
-      .select('student_id, users(full_name, email), total_marks, marks_obtained, percentage')
+      .select('quiz_id, student_id, users(full_name, email), quizzes:quiz_id(is_competitive), total_marks, marks_obtained, percentage')
       .eq('status', 'graded')
       .order('marks_obtained', { ascending: false });
 
     if (error) {
       return res.status(400).json({ error: error.message });
     }
+
+    const data = await filterPublishedLeaderboardAttempts(rawData || []);
 
     // Aggregate results by student
     const leaderboard = {};
@@ -60,15 +88,17 @@ router.get('/', async (req, res) => {
 // Get Student's Rank
 router.get('/student/:studentId', async (req, res) => {
   try {
-    const { data, error } = await supabase
+    const { data: rawData, error } = await supabase
       .from('quiz_attempts')
-      .select('student_id, users(full_name, email), total_marks, marks_obtained, percentage')
+      .select('quiz_id, student_id, users(full_name, email), quizzes:quiz_id(is_competitive), total_marks, marks_obtained, percentage')
       .eq('student_id', req.params.studentId)
       .eq('status', 'graded');
 
     if (error) {
       return res.status(400).json({ error: error.message });
     }
+
+    const data = await filterPublishedLeaderboardAttempts(rawData || []);
 
     let totalMarks = 0;
     let totalQuestionsMarks = 0;

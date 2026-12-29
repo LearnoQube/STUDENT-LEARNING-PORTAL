@@ -7,6 +7,12 @@ const { extractTextFromDocument, parseQuestionsFromText, hasIncompleteVisualQues
 const { normalizeClassSelection, parseClassList, matchesStudentClass, getAcademicYear } = require('../utils/classHelper');
 const {
   isMissingColumnError,
+  isFinishedAttempt,
+  computeAttemptTimeTakenMs,
+  computeAttemptTimeTakenSeconds,
+  computeCompetitiveRankings,
+  toPublicCompetitiveStandings,
+  getStudentCompetitiveStanding,
   getQuizSolutionStatus,
   toPublicSolutionStatus,
   sanitizeQuestionsForStudent,
@@ -428,6 +434,39 @@ const redactLockedQuizForStudent = (quiz) => ({
   updated_at: quiz.updated_at
 });
 
+// Helper to fetch and compute competitive quiz rankings across all participating students
+const fetchCompetitiveRankingsForQuiz = async (quizId, registrationMap = null) => {
+  const { data: allAttempts, error } = await supabase
+    .from('quiz_attempts')
+    .select(`
+      id,
+      student_id,
+      started_at,
+      submitted_at,
+      total_marks,
+      marks_obtained,
+      percentage,
+      is_passed,
+      status,
+      users:student_id (full_name)
+    `)
+    .eq('quiz_id', quizId);
+
+  if (error) {
+    console.error('Error fetching competitive rankings:', error);
+    return { totalParticipants: 0, rankings: [], byStudentId: {} };
+  }
+
+  return computeCompetitiveRankings(allAttempts || [], { registrationMap });
+};
+
+// Build a redacted attempt object when competitive quiz results are not yet published
+const buildPendingCompetitiveAttempt = (attempt) => ({
+  id: attempt?.id || null,
+  status: 'submitted',
+  results_published: false
+});
+
 // Helper to ensure database UTC timestamps have Z indicator
 const normalizeAttempt = (a) => {
   if (!a) return a;
@@ -745,19 +784,37 @@ router.get('/', async (req, res) => {
           });
         }
 
-        const enrichedCompetitiveQuizzes = (competitiveQuizzes || []).map(q => {
-          const attempt = attemptsMap[q.id] || null;
-          const registration = registrationsMap[q.id] || null;
-          return decorateCompetitiveQuizForStudent({
-            ...q,
-            attempt: attempt ? {
-              id: attempt.id,
-              status: attempt.status,
-              is_passed: attempt.is_passed,
-              percentage: attempt.percentage
-            } : null
-          }, registration);
-        });
+        const enrichedCompetitiveQuizzes = await Promise.all(
+          (competitiveQuizzes || []).map(async (q) => {
+            const attempt = attemptsMap[q.id] || null;
+            const registration = registrationsMap[q.id] || null;
+            let decoratedAttempt = null;
+
+            if (attempt) {
+              const solStatus = await getQuizSolutionStatus(supabase, q, userId, { hasSubmitted: true });
+              if (solStatus.resultsPublished) {
+                const rankingsResult = await fetchCompetitiveRankingsForQuiz(q.id, solStatus.registrationMap);
+                const standing = getStudentCompetitiveStanding(rankingsResult, userId);
+                decoratedAttempt = {
+                  id: attempt.id,
+                  status: attempt.status,
+                  is_passed: attempt.is_passed,
+                  percentage: attempt.percentage,
+                  results_published: true,
+                  position: standing?.position ?? null,
+                  total_participants: standing?.totalParticipants ?? null
+                };
+              } else {
+                decoratedAttempt = buildPendingCompetitiveAttempt(attempt);
+              }
+            }
+
+            return decorateCompetitiveQuizForStudent({
+              ...q,
+              attempt: decoratedAttempt
+            }, registration);
+          })
+        );
 
         return res.json(enrichedCompetitiveQuizzes);
       }
@@ -1267,6 +1324,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
     }
 
     let studentRegistration = null;
+    let studentHasSubmittedAttempt = false;
 
     // Security guard for students
     if (req.user && req.user.role === 'student') {
@@ -1274,6 +1332,13 @@ router.get('/:id', authenticateToken, async (req, res) => {
         if (!quizData.is_competitive) {
           return res.status(403).json({ error: 'Access denied. This quiz is only available through the courses portal.' });
         }
+
+        const { data: existingAttemptRows } = await supabase
+          .from('quiz_attempts')
+          .select('id, status')
+          .eq('quiz_id', quizData.id)
+          .eq('student_id', req.user.id);
+        studentHasSubmittedAttempt = (existingAttemptRows || []).some(isFinishedAttempt);
 
         if (requiresRegistration(quizData)) {
           const regRes = await fetchStudentRegistration(quizData.id, req.user.id);
@@ -1283,28 +1348,21 @@ router.get('/:id', authenticateToken, async (req, res) => {
 
           if (regRes.missingTable) {
             // Legacy fallback before SQL migration is applied
-            if (isQuizNotStartedYet(quizData)) {
+            if (!studentHasSubmittedAttempt && isQuizNotStartedYet(quizData)) {
               return res.status(403).json(buildNotStartedPayload(quizData));
             }
           } else {
             studentRegistration = regRes.registration;
             if (!studentRegistration) {
-              // Allow students who already submitted an attempt (legacy) to view results
-              const { data: existingAttempt } = await supabase
-                .from('quiz_attempts')
-                .select('id')
-                .eq('quiz_id', quizData.id)
-                .eq('student_id', req.user.id)
-                .limit(1);
-
-              if (!existingAttempt || existingAttempt.length === 0) {
+              // Allow students who already submitted an attempt (legacy) to check result status
+              if (!studentHasSubmittedAttempt) {
                 return res.status(403).json(buildRegistrationRequiredPayload(quizData));
               }
-            } else if (isQuizNotStartedYet(quizData, Date.now(), studentRegistration)) {
+            } else if (!studentHasSubmittedAttempt && isQuizNotStartedYet(quizData, Date.now(), studentRegistration)) {
               return res.status(403).json(buildNotStartedPayload(quizData, studentRegistration));
             }
           }
-        } else if (isQuizNotStartedYet(quizData)) {
+        } else if (!studentHasSubmittedAttempt && isQuizNotStartedYet(quizData)) {
           return res.status(403).json(buildNotStartedPayload(quizData));
         }
       } else {
@@ -1331,6 +1389,39 @@ router.get('/:id', authenticateToken, async (req, res) => {
       }
     }
 
+    const isAdmin = req.user && req.user.role === 'admin';
+    const solStatus = await getQuizSolutionStatus(
+      supabase,
+      quizData,
+      req.user?.id,
+      { isAdmin, hasSubmitted: isAdmin ? null : studentHasSubmittedAttempt }
+    );
+
+    const responseQuiz = isAdmin
+      ? decorateQuizSchedule(quizData)
+      : (req.user?.loginType === 'quiz'
+          ? decorateCompetitiveQuizForStudent(quizData, studentRegistration)
+          : decorateQuizSchedule(quizData));
+
+    // Competitive quiz confidentiality: once a student submits, DO NOT return questions,
+    // options, marks, or answers until results are published (all students in all slots finish
+    // or admin releases results).
+    if (!isAdmin && quizData.is_competitive && studentHasSubmittedAttempt && !solStatus.resultsPublished) {
+      return res.json({
+        id: responseQuiz.id,
+        title: responseQuiz.title,
+        description: responseQuiz.description,
+        subject: responseQuiz.subject,
+        is_competitive: true,
+        is_published: responseQuiz.is_published,
+        time_limit_minutes: responseQuiz.time_limit_minutes,
+        has_submitted: true,
+        results_published: false,
+        questions: [],
+        solutionsStatus: toPublicSolutionStatus(solStatus)
+      });
+    }
+
     const { data: questionsData, error: questionsError } = await supabase
       .from('quiz_questions')
       .select('*, quiz_options(*)')
@@ -1341,25 +1432,13 @@ router.get('/:id', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: questionsError.message });
     }
 
-    const isAdmin = req.user && req.user.role === 'admin';
-    const solStatus = await getQuizSolutionStatus(
-      supabase,
-      quizData,
-      req.user?.id,
-      { isAdmin }
-    );
     const safeQuestions = isAdmin
       ? questionsData
       : sanitizeQuestionsForStudent(questionsData, solStatus.canViewSolutions);
 
-    const responseQuiz = isAdmin
-      ? decorateQuizSchedule(quizData)
-      : (req.user?.loginType === 'quiz'
-          ? decorateCompetitiveQuizForStudent(quizData, studentRegistration)
-          : decorateQuizSchedule(quizData));
-
     res.json({
       ...responseQuiz,
+      results_published: Boolean(solStatus.resultsPublished),
       questions: safeQuestions,
       solutionsStatus: toPublicSolutionStatus(solStatus)
     });
@@ -1447,13 +1526,20 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
 
     // Create quiz attempt (tagged with student's current class & academic year for history preservation)
     const attemptId = uuidv4();
+    const submittedNow = new Date();
+    const parsedStartedAt = startedAt ? new Date(startedAt) : submittedNow;
+    const safeStartedAt =
+      isNaN(parsedStartedAt.getTime()) || parsedStartedAt > submittedNow
+        ? submittedNow
+        : parsedStartedAt;
+
     const attemptInsertPayload = {
       id: attemptId,
       student_id: req.user.id,
       quiz_id: quizId,
       status: 'submitted',
-      started_at: startedAt ? new Date(startedAt) : new Date(),
-      submitted_at: new Date(),
+      started_at: safeStartedAt,
+      submitted_at: submittedNow,
       student_class: req.user.class || null,
       academic_year: req.user.academic_year || getAcademicYear()
     };
@@ -1572,12 +1658,12 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
     const isPassed = percentage >= (quizData.passing_score || 50);
 
     // Calculate time taken
-    let timeTaken = 0;
-    if (attemptData && attemptData[0] && attemptData[0].started_at && attemptData[0].submitted_at) {
-      const startTime = new Date(attemptData[0].started_at);
-      const endTime = new Date(attemptData[0].submitted_at);
-      timeTaken = Math.round((endTime - startTime) / 1000); // in seconds
-    }
+    const timeTakenMs = attemptData && attemptData[0]
+      ? computeAttemptTimeTakenMs(attemptData[0])
+      : 0;
+    const timeTaken = attemptData && attemptData[0]
+      ? computeAttemptTimeTakenSeconds(attemptData[0])
+      : 0;
 
     console.log('📊 QUIZ GRADING:', {
       quizId,
@@ -1619,18 +1705,47 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
       req.user.id,
       { hasSubmitted: true }
     );
+
+    // For competitive quizzes: hide marks, percentage, pass/fail, time taken, ranking,
+    // questions, and responses until ALL students in ALL slots finish (or admin releases).
+    if (quizData.is_competitive && !solStatus.resultsPublished) {
+      return res.json({
+        message: 'Quiz submitted successfully. Results will be published after everyone finishes the exam.',
+        resultsPublished: false,
+        attempt: buildPendingCompetitiveAttempt(updatedAttempt[0]),
+        result: null,
+        responses: [],
+        ranking: null,
+        standings: [],
+        solutionsStatus: toPublicSolutionStatus(solStatus)
+      });
+    }
+
+    let ranking = null;
+    let standings = [];
+    if (quizData.is_competitive && solStatus.resultsPublished) {
+      const rankingsResult = await fetchCompetitiveRankingsForQuiz(quizId, solStatus.registrationMap);
+      ranking = getStudentCompetitiveStanding(rankingsResult, req.user.id);
+      standings = toPublicCompetitiveStandings(rankingsResult, req.user.id);
+    }
+
     const safeResponses = sanitizeResponsesForStudent(insertedResponses, solStatus.canViewSolutions);
 
     const resultPayload = {
       message: 'Quiz submitted successfully',
+      resultsPublished: true,
       attempt: normalizeAttempt(updatedAttempt[0]),
       result: {
         totalMarks,
         marksObtained,
         percentage: percentage.toFixed(2),
         isPassed,
-        timeTaken: timeTaken // seconds
+        timeTaken,
+        timeTakenMs,
+        ...(ranking ? { position: ranking.position, totalParticipants: ranking.totalParticipants } : {})
       },
+      ranking,
+      standings,
       responses: safeResponses,
       solutionsStatus: toPublicSolutionStatus(solStatus)
     };
@@ -1661,6 +1776,24 @@ router.get('/:id/attempt/:attemptId', authenticateToken, async (req, res) => {
       return res.status(404).json({ error: 'Attempt not found' });
     }
 
+    const isAdmin = req.user && req.user.role === 'admin';
+    const solStatus = await getQuizSolutionStatus(
+      supabase,
+      attemptData.quiz_id || req.params.id,
+      req.user.id,
+      { isAdmin, hasSubmitted: true }
+    );
+
+    if (!isAdmin && solStatus.isCompetitive && !solStatus.resultsPublished) {
+      return res.json({
+        resultsPublished: false,
+        attempt: buildPendingCompetitiveAttempt(attemptData),
+        responses: [],
+        ranking: null,
+        solutionsStatus: toPublicSolutionStatus(solStatus)
+      });
+    }
+
     const { data: responses, error: responsesError } = await supabase
       .from('student_responses')
       .select('*')
@@ -1670,9 +1803,15 @@ router.get('/:id/attempt/:attemptId', authenticateToken, async (req, res) => {
       return res.status(400).json({ error: responsesError.message });
     }
 
+    const safeResponses = isAdmin
+      ? responses
+      : sanitizeResponsesForStudent(responses, solStatus.canViewSolutions);
+
     res.json({
+      resultsPublished: Boolean(solStatus.resultsPublished),
       attempt: normalizeAttempt(attemptData),
-      responses
+      responses: safeResponses,
+      solutionsStatus: toPublicSolutionStatus(solStatus)
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1705,13 +1844,7 @@ router.get('/:id/my-attempts', authenticateToken, authorizeRole(['student', 'adm
     if (error) return res.status(400).json({ error: error.message });
 
     if (attempts && attempts.length > 0) {
-      // Fetch responses for the latest attempt to populate results screen
       const latestAttempt = attempts[0];
-      const { data: responses } = await supabase
-        .from('student_responses')
-        .select('*, quiz_questions(*), quiz_options(*)')
-        .eq('quiz_attempt_id', latestAttempt.id);
-
       const isAdmin = req.user && req.user.role === 'admin';
       const solStatus = await getQuizSolutionStatus(
         supabase,
@@ -1719,18 +1852,50 @@ router.get('/:id/my-attempts', authenticateToken, authorizeRole(['student', 'adm
         req.user.id,
         { isAdmin, hasSubmitted: true }
       );
+
+      // For competitive quizzes: do not expose marks, percentage, pass/fail, time taken,
+      // ranking, or responses until all students in all slots finish (or admin releases).
+      if (!isAdmin && solStatus.isCompetitive && !solStatus.resultsPublished) {
+        return res.json([{
+          resultsPublished: false,
+          attempt: buildPendingCompetitiveAttempt(latestAttempt),
+          result: null,
+          responses: [],
+          ranking: null,
+          standings: [],
+          solutionsStatus: toPublicSolutionStatus(solStatus)
+        }]);
+      }
+
+      // Fetch responses for the latest attempt to populate results screen
+      const { data: responses } = await supabase
+        .from('student_responses')
+        .select('*, quiz_questions(*), quiz_options(*)')
+        .eq('quiz_attempt_id', latestAttempt.id);
+
       const safeResponses = isAdmin
         ? responses
         : sanitizeResponsesForStudent(responses, solStatus.canViewSolutions);
+
+      let ranking = null;
+      let standings = [];
+      if (solStatus.isCompetitive && (solStatus.resultsPublished || isAdmin)) {
+        const rankingsResult = await fetchCompetitiveRankingsForQuiz(req.params.id, solStatus.registrationMap);
+        ranking = getStudentCompetitiveStanding(rankingsResult, req.user.id);
+        standings = toPublicCompetitiveStandings(rankingsResult, req.user.id);
+      }
+
+      const timeTakenMs = computeAttemptTimeTakenMs(latestAttempt);
+      const timeTaken = computeAttemptTimeTakenSeconds(latestAttempt);
 
       const result = {
         totalMarks: latestAttempt.total_marks,
         marksObtained: latestAttempt.marks_obtained,
         percentage: latestAttempt.percentage,
         isPassed: latestAttempt.is_passed,
-        timeTaken: latestAttempt.started_at && latestAttempt.submitted_at
-          ? Math.round((new Date(latestAttempt.submitted_at) - new Date(latestAttempt.started_at)) / 1000)
-          : 0
+        timeTaken,
+        timeTakenMs,
+        ...(ranking ? { position: ranking.position, totalParticipants: ranking.totalParticipants } : {})
       };
 
       console.log('📥 FETCHING MY-ATTEMPTS:', {
@@ -1740,12 +1905,17 @@ router.get('/:id/my-attempts', authenticateToken, authorizeRole(['student', 'adm
         dbMarksObtained: latestAttempt.marks_obtained,
         timeTaken: result.timeTaken,
         canViewSolutions: solStatus.canViewSolutions,
+        resultsPublished: solStatus.resultsPublished,
+        position: ranking?.position ?? null,
         result
       });
 
       res.json([{
+        resultsPublished: true,
         attempt: normalizeAttempt(latestAttempt),
         result,
+        ranking,
+        standings,
         responses: safeResponses,
         solutionsStatus: toPublicSolutionStatus(solStatus)
       }]);
@@ -1798,18 +1968,50 @@ router.get('/:id/all-attempts', authenticateToken, authorizeRole(['admin']), asy
       { isAdmin: true }
     );
 
-    const enrichedAttempts = (attempts || []).map((a) => ({
-      ...normalizeAttempt(a),
-      solutions_enabled: Boolean(solStatus.permissionSolutionsMap[a.student_id])
-    }));
+    const rankingsResult = solStatus.isCompetitive
+      ? computeCompetitiveRankings(attempts || [], { registrationMap: solStatus.registrationMap })
+      : null;
+
+    const enrichedAttempts = (attempts || []).map((a) => {
+      const rankingEntry = rankingsResult ? rankingsResult.byStudentId[a.student_id] : null;
+      const reg = solStatus.registrationMap ? solStatus.registrationMap[a.student_id] : null;
+      const timeTakenMs = computeAttemptTimeTakenMs(a);
+      const timeTaken = computeAttemptTimeTakenSeconds(a);
+      return {
+        ...normalizeAttempt(a),
+        solutions_enabled: Boolean(solStatus.permissionSolutionsMap[a.student_id]),
+        time_taken: timeTaken,
+        time_taken_ms: timeTakenMs,
+        slot_number: reg ? Number(reg.slot_number) : null,
+        position: rankingEntry ? rankingEntry.position : null,
+        total_participants: rankingEntry ? rankingEntry.totalParticipants : null,
+        is_tied: rankingEntry ? Boolean(rankingEntry.isTied) : false,
+        tie_broken_by_time: rankingEntry ? Boolean(rankingEntry.tieBrokenByTime) : false
+      };
+    });
+
+    if (solStatus.isCompetitive) {
+      enrichedAttempts.sort((a, b) => {
+        const aPos = a.position ?? Infinity;
+        const bPos = b.position ?? Infinity;
+        if (aPos !== bPos) return aPos - bPos;
+        const aTime = a.time_taken_ms ?? Infinity;
+        const bTime = b.time_taken_ms ?? Infinity;
+        return aTime - bTime;
+      });
+    }
 
     res.json({
       attempts: enrichedAttempts,
       responses: allResponses,
+      is_competitive: solStatus.isCompetitive,
       solutions_released: solStatus.solutionsReleased,
       all_submitted: solStatus.allSubmitted,
       submitted_count: solStatus.submittedCount,
       total_assigned: solStatus.totalAssigned,
+      total_slots: solStatus.totalSlots,
+      completed_slots: solStatus.completedSlots,
+      total_participants: rankingsResult ? rankingsResult.totalParticipants : enrichedAttempts.length,
       student_solutions: solStatus.permissionSolutionsMap
     });
   } catch (err) {

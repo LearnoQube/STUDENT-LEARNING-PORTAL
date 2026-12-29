@@ -22,7 +22,9 @@ import {
   Unlock,
   CalendarClock,
   Calendar,
-  TicketCheck
+  TicketCheck,
+  Trophy,
+  Hourglass
 } from 'lucide-react';
 import {
   formatSubmissionDate,
@@ -32,12 +34,27 @@ import {
   formatCountdown
 } from '../utils/dateHelper';
 
-// Helper function to format seconds to readable format
-const formatTimeTaken = (seconds) => {
-  if (!seconds) return '0s';
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  const secs = seconds % 60;
+// Helper function to format seconds (or ms for sub-second tie-breaks) to readable format
+const formatTimeTaken = (seconds, timeTakenMs = null, showSubSecond = false) => {
+  if (showSubSecond && Number.isFinite(timeTakenMs) && timeTakenMs >= 0) {
+    const totalTenths = Math.round(timeTakenMs / 100);
+    const totalWholeSecs = Math.floor(totalTenths / 10);
+    const tenths = totalTenths % 10;
+    const hours = Math.floor(totalWholeSecs / 3600);
+    const minutes = Math.floor((totalWholeSecs % 3600) / 60);
+    const secs = totalWholeSecs % 60;
+
+    const parts = [];
+    if (hours > 0) parts.push(`${hours}h`);
+    if (minutes > 0) parts.push(`${minutes}m`);
+    parts.push(`${secs}.${tenths}s`);
+    return parts.join(' ');
+  }
+  const safeSecs = Number.isFinite(Number(seconds)) ? Math.max(0, Math.round(Number(seconds))) : 0;
+  if (!safeSecs) return '0s';
+  const hours = Math.floor(safeSecs / 3600);
+  const minutes = Math.floor((safeSecs % 3600) / 60);
+  const secs = safeSecs % 60;
 
   const parts = [];
   if (hours > 0) parts.push(`${hours}h`);
@@ -72,7 +89,10 @@ const QuizPage = () => {
   const [answers, setAnswers] = useState({});
   const [loading, setLoading] = useState(true);
   const [submitted, setSubmitted] = useState(false);
+  const [resultsPublished, setResultsPublished] = useState(true);
   const [result, setResult] = useState(null);
+  const [ranking, setRanking] = useState(null);
+  const [standings, setStandings] = useState([]);
   const [responses, setResponses] = useState([]);
   const [solutionsStatus, setSolutionsStatus] = useState(null);
   const [checkingSolutions, setCheckingSolutions] = useState(false);
@@ -120,12 +140,30 @@ const QuizPage = () => {
       const response = await quizAPI.submitQuiz(id, answersArray, startedAt);
       console.log('📊 Submit response:', response.data);
       console.log('📊 Result from response:', response.data.result);
-      
-      setAttemptId(response.data.attempt?.id || response.data.id || null);
-      setResult(response.data.result);
-      setResponses(response.data.responses || []);
+
       const nextSolStatus = response.data.solutionsStatus || null;
+      const nextPublished =
+        response.data.resultsPublished !== undefined
+          ? Boolean(response.data.resultsPublished)
+          : (nextSolStatus?.resultsPublished !== undefined ? Boolean(nextSolStatus.resultsPublished) : true);
+
+      setAttemptId(response.data.attempt?.id || response.data.id || null);
       setSolutionsStatus(nextSolStatus);
+      setResultsPublished(nextPublished);
+
+      if (!nextPublished) {
+        setResult(null);
+        setRanking(null);
+        setStandings([]);
+        setResponses([]);
+        setSubmitted(true);
+        return;
+      }
+
+      setResult(response.data.result);
+      setRanking(response.data.ranking || null);
+      setStandings(response.data.standings || []);
+      setResponses(response.data.responses || []);
 
       // If solutions are already unlocked on submit (e.g. last student or released by admin),
       // re-fetch quiz details so correct answers and explanations are populated immediately.
@@ -171,18 +209,40 @@ const QuizPage = () => {
           
           if (attemptResponse.data && attemptResponse.data.length > 0) {
             console.log('🔍 First attempt object:', attemptResponse.data[0]);
-            const { attempt, result, responses, solutionsStatus: attemptSolStatus } = attemptResponse.data[0];
-            console.log('🔍 Destructured attempt:', attempt);
-            console.log('🔍 Destructured result:', result);
-            console.log('🔍 Setting result:', result);
-            
-            setAttemptId(attempt.id);
-            setResult(result);
-            setResponses(responses);
+            const {
+              attempt,
+              result,
+              responses,
+              ranking: attemptRanking,
+              standings: attemptStandings,
+              resultsPublished: attemptResultsPublished,
+              solutionsStatus: attemptSolStatus
+            } = attemptResponse.data[0];
+
+            const isPublished =
+              attemptResultsPublished !== undefined
+                ? Boolean(attemptResultsPublished)
+                : (attemptSolStatus?.resultsPublished !== undefined ? Boolean(attemptSolStatus.resultsPublished) : true);
+
+            setAttemptId(attempt?.id || null);
+            setResultsPublished(isPublished);
 
             const response = await quizAPI.getQuiz(id);
             setQuiz(response.data);
             setSolutionsStatus(response.data.solutionsStatus || attemptSolStatus || null);
+
+            if (!isPublished) {
+              setResult(null);
+              setRanking(null);
+              setStandings([]);
+              setResponses([]);
+            } else {
+              setResult(result);
+              setRanking(attemptRanking || null);
+              setStandings(attemptStandings || []);
+              setResponses(responses || []);
+            }
+
             setSubmitted(true);
             setLoading(false);
             return;
@@ -364,8 +424,24 @@ const QuizPage = () => {
         quizAPI.getQuiz(id)
       ]);
       if (attemptRes.data && attemptRes.data.length > 0) {
-        setResponses(attemptRes.data[0].responses || []);
-        setResult(attemptRes.data[0].result);
+        const entry = attemptRes.data[0];
+        const nextPublished =
+          entry.resultsPublished !== undefined
+            ? Boolean(entry.resultsPublished)
+            : (entry.solutionsStatus?.resultsPublished !== undefined ? Boolean(entry.solutionsStatus.resultsPublished) : true);
+
+        setResultsPublished(nextPublished);
+        if (nextPublished) {
+          setResponses(entry.responses || []);
+          setResult(entry.result || null);
+          setRanking(entry.ranking || null);
+          setStandings(entry.standings || []);
+        } else {
+          setResponses([]);
+          setResult(null);
+          setRanking(null);
+          setStandings([]);
+        }
       }
       setQuiz(quizRes.data);
       setSolutionsStatus(
@@ -652,6 +728,92 @@ const QuizPage = () => {
   }
 
   // ----------------------------------------------------
+  // RENDER COMPONENT: COMPETITIVE QUIZ SUBMITTED — RESULTS PENDING
+  // (Hide marks, questions, options, responses, and rankings until everyone in all slots finishes)
+  // ----------------------------------------------------
+  if (submitted && !resultsPublished) {
+    const submittedCount = solutionsStatus?.submittedCount ?? 0;
+    const totalAssigned = solutionsStatus?.totalAssigned ?? 0;
+    const totalSlots = solutionsStatus?.totalSlots ?? 0;
+    const completedSlots = solutionsStatus?.completedSlots ?? 0;
+    const progressPct = totalAssigned > 0 ? Math.min(100, Math.round((submittedCount / totalAssigned) * 100)) : 0;
+
+    return (
+      <StudentLayout>
+        {loginType !== 'quiz' && <GoBackButton to={backPath} replace={true} />}
+
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-indigo-200/80 dark:border-indigo-900/50 p-8 sm:p-12 text-center shadow-saas max-w-xl mx-auto my-8 sm:my-12 relative overflow-hidden">
+          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-500 via-purple-500 to-amber-500" />
+
+          <div className="w-16 h-16 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto mb-4 shadow-sm">
+            <CheckCircle2 className="w-8 h-8 stroke-2" />
+          </div>
+
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-extrabold text-[10px] uppercase tracking-wider mb-3">
+            <Hourglass className="w-3 h-3" />
+            Submission Recorded • Results Pending
+          </div>
+
+          <h2 className="font-black text-slate-900 dark:text-white text-xl sm:text-2xl leading-tight font-sans">
+            {quiz?.title || 'Competitive Quiz'}
+          </h2>
+
+          <p className="text-sm font-bold text-slate-700 dark:text-slate-200 mt-4 leading-relaxed">
+            Your exam has been submitted successfully. Results will be published after everyone finishes the exam.
+          </p>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-2.5 leading-relaxed max-w-md mx-auto">
+            Marks, questions, answers, and rankings are hidden until all students in all slots complete the exam. Once published, you will see your marks, your position among all students who participated (ties broken by time taken), and the question review.
+          </p>
+
+          {(totalAssigned > 0 || totalSlots > 0) && (
+            <div className="mt-6 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 text-left space-y-2.5">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
+                <span>Exam Progress</span>
+                <span className="font-mono text-indigo-600 dark:text-indigo-400">
+                  {totalAssigned > 0 ? `${submittedCount} / ${totalAssigned} submitted` : 'In progress'}
+                </span>
+              </div>
+              {totalAssigned > 0 && (
+                <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 transition-all duration-500 rounded-full"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              )}
+              {totalSlots > 0 && (
+                <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  Slots finished: <strong className="text-slate-700 dark:text-slate-200">{completedSlots} of {totalSlots}</strong>
+                </p>
+              )}
+            </div>
+          )}
+
+          <div className="mt-7 flex flex-col sm:flex-row items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={handleCheckSolutions}
+              disabled={checkingSolutions}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-colors shadow-md disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingSolutions ? 'animate-spin' : ''}`} />
+              {checkingSolutions ? 'Checking...' : 'Check Results Status'}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(backPath, { replace: true })}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-bold text-xs transition-colors"
+            >
+              Back to {backLabel}
+            </button>
+          </div>
+        </div>
+      </StudentLayout>
+    );
+  }
+
+  // ----------------------------------------------------
   // RENDER COMPONENT: QUIZ SUBMITTED SUMMARY RESULTS
   // ----------------------------------------------------
   if (submitted && result) {
@@ -661,7 +823,18 @@ const QuizPage = () => {
     console.log('📈 Result marksObtained:', result?.marksObtained);
     console.log('📈 Result totalMarks:', result?.totalMarks);
     console.log('📈 Result isPassed:', result?.isPassed);
-    
+
+    const isCompetitiveQuiz = Boolean(quiz?.is_competitive);
+    const hasSubSecondTieBreak = Boolean(
+      isCompetitiveQuiz &&
+      standings.some((s, idx, arr) => {
+        if (idx === 0) return false;
+        const prev = arr[idx - 1];
+        return s.marksObtained === prev.marksObtained && s.timeTaken === prev.timeTaken && s.timeTakenMs !== prev.timeTakenMs;
+      })
+    );
+    const hasAnySlotNumber = standings.some((s) => s.slotNumber !== null && s.slotNumber !== undefined);
+
     return (
       <StudentLayout>
         {loginType !== 'quiz' && <GoBackButton to={backPath} replace={true} />}
@@ -689,6 +862,31 @@ const QuizPage = () => {
                   🔒 Locked attempt
                 </span>
               </div>
+
+              {/* Competitive Position / Rank Highlight */}
+              {isCompetitiveQuiz && ranking && (
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-50 to-indigo-50 dark:from-amber-950/30 dark:to-indigo-950/30 border border-amber-200/80 dark:border-amber-900/40 space-y-1.5">
+                  <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
+                    <Trophy className="w-3.5 h-3.5" />
+                    Your Position
+                  </div>
+                  <div className="flex items-baseline justify-center gap-1.5">
+                    <span className="text-4xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
+                      #{ranking.position}
+                    </span>
+                    <span className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                      of {ranking.totalParticipants}
+                    </span>
+                  </div>
+                  <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                    {ranking.isTied
+                      ? `Tied with ${ranking.tiedCount - 1} other student${ranking.tiedCount - 1 === 1 ? '' : 's'} (same marks & time)`
+                      : ranking.tieBrokenByTime
+                        ? 'Tie broken by faster completion time'
+                        : 'Among all students who participated'}
+                  </p>
+                </div>
+              )}
 
               {/* Score Circular ring */}
               <div className="relative w-36 h-36 mx-auto flex items-center justify-center">
@@ -722,7 +920,9 @@ const QuizPage = () => {
                     ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-100 dark:border-emerald-900 text-emerald-600 dark:text-emerald-450'
                     : 'bg-rose-50 dark:bg-rose-950/30 border-rose-100 dark:border-rose-900 text-rose-600 dark:text-rose-450'
                   }`}>
-                  {result?.isPassed ? 'PASSED COURSE TEST' : 'FAILED COURSES TEST'}
+                  {isCompetitiveQuiz
+                    ? (result?.isPassed ? 'PASSED COMPETITIVE QUIZ' : 'COMPLETED COMPETITIVE QUIZ')
+                    : (result?.isPassed ? 'PASSED COURSE TEST' : 'FAILED COURSES TEST')}
                 </div>
 
                 <div className="space-y-3 mt-3">
@@ -732,7 +932,10 @@ const QuizPage = () => {
 
                   <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold">
                     <Clock className="w-4 h-4 text-indigo-600 dark:text-indigo-400 inline mr-1" />
-                    Time Taken: <strong className="text-slate-800 dark:text-white">{formatTimeTaken(result?.timeTaken)}</strong>
+                    Time Taken:{' '}
+                    <strong className="text-slate-800 dark:text-white">
+                      {formatTimeTaken(result?.timeTaken, result?.timeTakenMs, hasSubSecondTieBreak)}
+                    </strong>
                   </div>
                 </div>
               </div>
@@ -757,8 +960,87 @@ const QuizPage = () => {
             </div>
           </div>
 
-          {/* Right Column: Detailed Review Questions list (8 cols) */}
+          {/* Right Column: Standings + Detailed Review Questions list (8 cols) */}
           <div className="lg:col-span-8 min-w-0 space-y-6">
+            {isCompetitiveQuiz && standings.length > 0 && (
+              <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas space-y-4 min-w-0">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div>
+                    <h3 className="font-black text-slate-800 dark:text-white text-lg tracking-tight font-sans flex items-center gap-2">
+                      <Trophy className="w-5 h-5 text-amber-500" />
+                      Competitive Standings
+                    </h3>
+                    <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 mt-0.5">
+                      All {standings.length} participated student{standings.length === 1 ? '' : 's'} ranked by marks (fastest time breaks ties)
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-2xl border border-slate-100 dark:border-slate-800">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-black border-b border-slate-100 dark:border-slate-800">
+                        <th className="py-3 px-4 whitespace-nowrap">Position</th>
+                        <th className="py-3 px-4">Student</th>
+                        {hasAnySlotNumber && (
+                          <th className="py-3 px-3 text-center whitespace-nowrap">Slot</th>
+                        )}
+                        <th className="py-3 px-4 text-center whitespace-nowrap">Marks</th>
+                        <th className="py-3 px-4 text-right whitespace-nowrap">Time Taken</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {standings.map((entry, idx) => {
+                        const rankBadgeClass =
+                          entry.position === 1
+                            ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800'
+                            : entry.position === 2
+                              ? 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-600'
+                              : entry.position === 3
+                                ? 'bg-orange-100 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-800'
+                                : 'bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700';
+
+                        return (
+                          <tr
+                            key={`${entry.position}-${entry.fullName}-${idx}`}
+                            className={
+                              entry.isCurrentUser
+                                ? 'bg-indigo-50/70 dark:bg-indigo-950/30 font-bold'
+                                : 'hover:bg-slate-50/60 dark:hover:bg-slate-800/30'
+                            }
+                          >
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              <span className={`inline-flex items-center justify-center min-w-[2.25rem] px-2 py-0.5 rounded-lg border text-[11px] font-black font-mono ${rankBadgeClass}`}>
+                                #{entry.position}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-slate-800 dark:text-slate-100 font-bold">
+                              <span>{entry.fullName}</span>
+                              {entry.isCurrentUser && (
+                                <span className="ml-2 inline-block px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[9px] font-black uppercase tracking-wider">
+                                  You
+                                </span>
+                              )}
+                            </td>
+                            {hasAnySlotNumber && (
+                              <td className="py-3 px-3 text-center text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap">
+                                {entry.slotNumber ? `Slot ${entry.slotNumber}` : '—'}
+                              </td>
+                            )}
+                            <td className="py-3 px-4 text-center font-mono font-bold text-slate-800 dark:text-slate-100 whitespace-nowrap">
+                              {entry.marksObtained} / {entry.totalMarks}
+                            </td>
+                            <td className="py-3 px-4 text-right font-mono font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                              {formatTimeTaken(entry.timeTaken, entry.timeTakenMs, hasSubSecondTieBreak)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
             {(() => {
               const canViewSolutions = Boolean(solutionsStatus?.canViewSolutions);
               const submittedCount = solutionsStatus?.submittedCount ?? 0;

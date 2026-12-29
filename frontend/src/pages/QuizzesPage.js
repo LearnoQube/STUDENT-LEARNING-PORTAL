@@ -772,9 +772,15 @@ const QuizzesPage = () => {
                       </span>
                     )}
                     {!locked && quiz.attempt && (
-                      <span className="inline-flex items-center gap-0.5 text-[9.5px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-900/50 text-emerald-600 dark:text-emerald-450 px-2 py-0.5 rounded-md shadow-sm">
-                        ✓ Completed
-                      </span>
+                      quiz.is_competitive && quiz.attempt.results_published === false ? (
+                        <span className="inline-flex items-center gap-0.5 text-[9.5px] font-black uppercase tracking-wider bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-300 px-2 py-0.5 rounded-md shadow-sm">
+                          ✓ Submitted
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-0.5 text-[9.5px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-900/50 text-emerald-600 dark:text-emerald-450 px-2 py-0.5 rounded-md shadow-sm">
+                          ✓ Completed{quiz.is_competitive && quiz.attempt.position ? ` • #${quiz.attempt.position}` : ''}
+                        </span>
+                      )
                     )}
                   </div>
                   <span className="text-[10px] font-bold text-slate-400 dark:text-slate-500 shrink-0">
@@ -862,13 +868,23 @@ const QuizzesPage = () => {
                     Unlock Quiz
                   </button>
                 ) : quiz.attempt ? (
-                  <a 
-                    href={`/student/quiz/${quiz.id}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="py-2 px-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 group-hover:bg-emerald-600 group-hover:text-white text-emerald-600 dark:text-emerald-400 font-bold text-xs tracking-wide transition-smooth shrink-0"
-                  >
-                    View Results
-                  </a>
+                  quiz.is_competitive && quiz.attempt.results_published === false ? (
+                    <a
+                      href={`/student/quiz/${quiz.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="py-2 px-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 group-hover:bg-amber-500 group-hover:text-white text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-900/50 font-bold text-xs tracking-wide transition-smooth shrink-0"
+                    >
+                      Results Pending
+                    </a>
+                  ) : (
+                    <a 
+                      href={`/student/quiz/${quiz.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="py-2 px-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 group-hover:bg-emerald-600 group-hover:text-white text-emerald-600 dark:text-emerald-400 font-bold text-xs tracking-wide transition-smooth shrink-0"
+                    >
+                      View Results
+                    </a>
+                  )
                 ) : needsReg && !isRegistered ? (
                   isRegOpen ? (
                     <button

@@ -1,10 +1,16 @@
 const {
   getQuizSolutionStatus,
+  toPublicSolutionStatus,
   sanitizeQuestionsForStudent,
-  sanitizeResponsesForStudent
+  sanitizeResponsesForStudent,
+  computeAttemptTimeTakenMs,
+  computeAttemptTimeTakenSeconds,
+  computeCompetitiveRankings,
+  toPublicCompetitiveStandings,
+  getStudentCompetitiveStanding
 } = require('../utils/quizSolutions');
 
-function createMockSupabase({ quiz, permissions = [], attempts = [], users = [], permMissingCol = false }) {
+function createMockSupabase({ quiz, permissions = [], registrations = [], attempts = [], users = [], permMissingCol = false, regMissingTable = false }) {
   return {
     from(table) {
       let selectedCols = '*';
@@ -33,6 +39,16 @@ function createMockSupabase({ quiz, permissions = [], attempts = [], users = [],
               }).then(resolve, reject);
             }
             const filtered = permissions.filter((p) => !filters.quiz_id || p.quiz_id === filters.quiz_id);
+            return Promise.resolve({ data: filtered, error: null }).then(resolve, reject);
+          }
+          if (table === 'quiz_registrations') {
+            if (regMissingTable) {
+              return Promise.resolve({
+                data: null,
+                error: { code: 'PGRST205', message: "Could not find the table 'public.quiz_registrations' in the schema cache" }
+              }).then(resolve, reject);
+            }
+            const filtered = registrations.filter((r) => !filters.quiz_id || r.quiz_id === filters.quiz_id);
             return Promise.resolve({ data: filtered, error: null }).then(resolve, reject);
           }
           if (table === 'quiz_attempts') {
@@ -256,5 +272,257 @@ describe('quizSolutions helper', () => {
     });
 
     expect(lockedQs[3].is_multiple_select).toBeUndefined();
+  });
+
+  test('competitive quiz locks results until ALL students in ALL slots finish', async () => {
+    const baseQuiz = { id: 'cq1', class: 'All Classes', is_competitive: true, solutions_released: false };
+    const registrations = [
+      { quiz_id: 'cq1', student_id: 's1', slot_number: 1, slot_end_at: '2026-12-30T12:00:00Z' },
+      { quiz_id: 'cq1', student_id: 's2', slot_number: 1, slot_end_at: '2026-12-30T12:00:00Z' },
+      { quiz_id: 'cq1', student_id: 's3', slot_number: 2, slot_end_at: '2026-12-30T13:15:00Z' }
+    ];
+    // Extra student in quiz_permissions who did NOT register should NOT block results
+    const permissions = [
+      { quiz_id: 'cq1', student_id: 's1', solutions_enabled: false },
+      { quiz_id: 'cq1', student_id: 's2', solutions_enabled: false },
+      { quiz_id: 'cq1', student_id: 's3', solutions_enabled: false },
+      { quiz_id: 'cq1', student_id: 'unregistered-student', solutions_enabled: false }
+    ];
+
+    // Slot 1 finished, Slot 2 NOT finished -> still locked
+    const sbPartial = createMockSupabase({
+      quiz: baseQuiz,
+      permissions,
+      registrations,
+      attempts: [
+        { quiz_id: 'cq1', student_id: 's1', status: 'graded' },
+        { quiz_id: 'cq1', student_id: 's2', status: 'graded' }
+      ]
+    });
+    const partialStatus = await getQuizSolutionStatus(sbPartial, baseQuiz, 's1', { hasSubmitted: true });
+    expect(partialStatus.isCompetitive).toBe(true);
+    expect(partialStatus.resultsPublished).toBe(false);
+    expect(partialStatus.canViewSolutions).toBe(false);
+    expect(partialStatus.allSubmitted).toBe(false);
+    expect(partialStatus.submittedCount).toBe(2);
+    expect(partialStatus.totalAssigned).toBe(3);
+    expect(partialStatus.totalSlots).toBe(2);
+    expect(partialStatus.completedSlots).toBe(1);
+
+    // All students in all slots finished -> unlocked immediately (ignores unregistered student)
+    const sbAllDone = createMockSupabase({
+      quiz: baseQuiz,
+      permissions,
+      registrations,
+      attempts: [
+        { quiz_id: 'cq1', student_id: 's1', status: 'graded' },
+        { quiz_id: 'cq1', student_id: 's2', status: 'graded' },
+        { quiz_id: 'cq1', student_id: 's3', status: 'graded' }
+      ]
+    });
+    const doneStatus = await getQuizSolutionStatus(sbAllDone, baseQuiz, 's1', { hasSubmitted: true });
+    expect(doneStatus.resultsPublished).toBe(true);
+    expect(doneStatus.canViewSolutions).toBe(true);
+    expect(doneStatus.allSubmitted).toBe(true);
+    expect(doneStatus.completedSlots).toBe(2);
+    expect(doneStatus.totalSlots).toBe(2);
+
+    const pub = toPublicSolutionStatus(doneStatus);
+    expect(pub.resultsPublished).toBe(true);
+    expect(pub.totalSlots).toBe(2);
+    expect(pub.completedSlots).toBe(2);
+  });
+
+  test('non-competitive quiz keeps resultsPublished true even when solutions are locked', async () => {
+    const supabase = createMockSupabase({
+      quiz: { id: 'q1', class: 'All Classes', is_competitive: false, solutions_released: false },
+      permissions: [
+        { quiz_id: 'q1', student_id: 's1', solutions_enabled: false },
+        { quiz_id: 'q1', student_id: 's2', solutions_enabled: false }
+      ],
+      attempts: [{ quiz_id: 'q1', student_id: 's1', status: 'graded' }]
+    });
+
+    const status = await getQuizSolutionStatus(supabase, 'q1', 's1', { hasSubmitted: true });
+    expect(status.isCompetitive).toBe(false);
+    expect(status.canViewSolutions).toBe(false);
+    expect(status.resultsPublished).toBe(true);
+  });
+
+  test('computeAttemptTimeTakenMs handles UTC normalization, skew clamp, and missing values', () => {
+    expect(
+      computeAttemptTimeTakenMs({
+        started_at: '2026-12-30T11:00:00',
+        submitted_at: '2026-12-30T11:05:30.500Z'
+      })
+    ).toBe(330500);
+    expect(
+      computeAttemptTimeTakenSeconds({
+        started_at: '2026-12-30T11:00:00Z',
+        submitted_at: '2026-12-30T11:05:30.600Z'
+      })
+    ).toBe(331);
+    // Negative skew clamps to 0
+    expect(
+      computeAttemptTimeTakenMs({
+        started_at: '2026-12-30T12:00:00Z',
+        submitted_at: '2026-12-30T11:59:55Z'
+      })
+    ).toBe(0);
+    // Missing timestamps -> null ms / 0 seconds
+    expect(computeAttemptTimeTakenMs({ started_at: null, submitted_at: '2026-12-30T11:00:00Z' })).toBeNull();
+    expect(computeAttemptTimeTakenSeconds({})).toBe(0);
+  });
+
+  test('computeCompetitiveRankings orders by marks DESC, then time taken ASC, with competition ties', () => {
+    const attempts = [
+      {
+        id: 'a1',
+        student_id: 's-alice',
+        users: { full_name: 'Alice', email: 'alice@example.com' },
+        marks_obtained: 18,
+        total_marks: 20,
+        percentage: 90,
+        started_at: '2026-12-30T11:00:00.000Z',
+        submitted_at: '2026-12-30T11:10:00.800Z', // 600.8s (slower than Bob!)
+        status: 'graded'
+      },
+      {
+        id: 'a2',
+        student_id: 's-bob',
+        users: { full_name: 'Bob', email: 'bob@example.com' },
+        marks_obtained: 18,
+        total_marks: 20,
+        percentage: 90,
+        started_at: '2026-12-30T12:15:00.000Z',
+        submitted_at: '2026-12-30T12:25:00.200Z', // 600.2s (faster -> Rank 2!)
+        status: 'graded'
+      },
+      {
+        id: 'a3',
+        student_id: 's-carol',
+        users: { full_name: 'Carol', email: 'carol@example.com' },
+        marks_obtained: 20,
+        total_marks: 20,
+        percentage: 100,
+        started_at: '2026-12-30T11:00:00.000Z',
+        submitted_at: '2026-12-30T11:45:00.000Z', // 2700s (highest marks -> Rank 1!)
+        status: 'graded'
+      },
+      {
+        id: 'a4',
+        student_id: 's-dave',
+        users: { full_name: 'Dave', email: 'dave@example.com' },
+        marks_obtained: 15,
+        total_marks: 20,
+        percentage: 75,
+        started_at: '2026-12-30T11:00:00.000Z',
+        submitted_at: '2026-12-30T11:08:00.000Z', // 480s
+        status: 'graded'
+      },
+      {
+        id: 'a5',
+        student_id: 's-eve',
+        users: { full_name: 'Eve', email: 'eve@example.com' },
+        marks_obtained: 15,
+        total_marks: 20,
+        percentage: 75,
+        started_at: '2026-12-30T11:00:00.000Z',
+        submitted_at: '2026-12-30T11:08:00.000Z', // exact tie with Dave -> both Rank 4
+        status: 'graded'
+      },
+      {
+        id: 'a6',
+        student_id: 's-frank',
+        users: { full_name: 'Frank', email: 'frank@example.com' },
+        marks_obtained: 12,
+        total_marks: 20,
+        percentage: 60,
+        started_at: '2026-12-30T11:00:00.000Z',
+        submitted_at: '2026-12-30T11:05:00.000Z',
+        status: 'graded'
+      }
+    ];
+
+    const regMap = {
+      's-alice': { slot_number: 1 },
+      's-bob': { slot_number: 2 },
+      's-carol': { slot_number: 1 }
+    };
+
+    const result = computeCompetitiveRankings(attempts, { registrationMap: regMap });
+    expect(result.totalParticipants).toBe(6);
+
+    // Carol: 20 marks -> #1
+    expect(result.byStudentId['s-carol'].position).toBe(1);
+    expect(result.byStudentId['s-carol'].slotNumber).toBe(1);
+
+    // Bob vs Alice: both 18 marks, Bob took 600.2s vs Alice 600.8s -> Bob #2, Alice #3
+    expect(result.byStudentId['s-bob'].position).toBe(2);
+    expect(result.byStudentId['s-bob'].tieBrokenByTime).toBe(true);
+    expect(result.byStudentId['s-bob'].slotNumber).toBe(2);
+    expect(result.byStudentId['s-alice'].position).toBe(3);
+    expect(result.byStudentId['s-alice'].tieBrokenByTime).toBe(true);
+
+    // Dave & Eve: both 15 marks & 480s -> both #4 (tied)
+    expect(result.byStudentId['s-dave'].position).toBe(4);
+    expect(result.byStudentId['s-dave'].isTied).toBe(true);
+    expect(result.byStudentId['s-dave'].tiedCount).toBe(2);
+    expect(result.byStudentId['s-eve'].position).toBe(4);
+    expect(result.byStudentId['s-eve'].isTied).toBe(true);
+
+    // Frank: 12 marks -> #6 (competition ranking skips #5)
+    expect(result.byStudentId['s-frank'].position).toBe(6);
+
+    // Public standings omit emails and raw student IDs
+    const pub = toPublicCompetitiveStandings(result, 's-bob');
+    expect(pub).toHaveLength(6);
+    expect(pub[1].fullName).toBe('Bob');
+    expect(pub[1].isCurrentUser).toBe(true);
+    expect(pub[0].isCurrentUser).toBe(false);
+    expect(pub[1].email).toBeUndefined();
+    expect(pub[1].studentId).toBeUndefined();
+
+    const bobStanding = getStudentCompetitiveStanding(result, 's-bob');
+    expect(bobStanding.position).toBe(2);
+    expect(bobStanding.totalParticipants).toBe(6);
+  });
+
+  test('computeCompetitiveRankings handles duplicate attempts and null times cleanly', () => {
+    const attempts = [
+      {
+        id: 'old-a1',
+        student_id: 's1',
+        marks_obtained: 20,
+        total_marks: 20,
+        started_at: '2026-12-30T11:00:00Z',
+        submitted_at: '2026-12-30T11:05:00Z',
+        status: 'graded'
+      },
+      {
+        id: 'new-a1',
+        student_id: 's1',
+        marks_obtained: 10,
+        total_marks: 20,
+        started_at: null,
+        submitted_at: '2026-12-30T11:20:00Z',
+        status: 'graded'
+      },
+      {
+        id: 'a2',
+        student_id: 's2',
+        marks_obtained: 10,
+        total_marks: 20,
+        started_at: '2026-12-30T11:00:00Z',
+        submitted_at: '2026-12-30T11:12:00Z',
+        status: 'graded'
+      }
+    ];
+
+    const result = computeCompetitiveRankings(attempts);
+    expect(result.totalParticipants).toBe(2);
+    // s1 uses latest attempt (10 marks, null time), s2 has 10 marks with valid time -> s2 ranks #1
+    expect(result.byStudentId['s2'].position).toBe(1);
+    expect(result.byStudentId['s1'].position).toBe(2);
   });
 });

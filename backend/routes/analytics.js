@@ -2,7 +2,7 @@ const express = require('express');
 const supabase = require('../utils/supabase');
 const { authenticateToken, authorizeRole } = require('../middleware/auth');
 const { getAcademicYear } = require('../utils/classHelper');
-const { isMissingColumnError } = require('../utils/quizSolutions');
+const { isMissingColumnError, getQuizSolutionStatus } = require('../utils/quizSolutions');
 
 const router = express.Router();
 
@@ -32,13 +32,30 @@ router.get('/student-dashboard', authenticateToken, authorizeRole(['student']), 
       return res.status(400).json({ error: attemptsError.message });
     }
 
-    // In course portal login, strictly exclude competitive quizzes from metrics and top rankings
-    const attempts = (rawAttempts || []).filter(a => {
+    // In course portal login, strictly exclude competitive quizzes from metrics and top rankings.
+    // In quiz portal login, exclude competitive quizzes whose results are not yet published.
+    let attempts = (rawAttempts || []).filter(a => {
       if (req.user?.loginType !== 'quiz' && a.quizzes?.is_competitive) {
         return false;
       }
       return true;
     });
+
+    if (req.user?.loginType === 'quiz') {
+      const compQuizIds = Array.from(
+        new Set(attempts.filter(a => a.quizzes?.is_competitive && a.quiz_id).map(a => a.quiz_id))
+      );
+      if (compQuizIds.length > 0) {
+        const publishedMap = {};
+        await Promise.all(
+          compQuizIds.map(async (quizId) => {
+            const solStatus = await getQuizSolutionStatus(supabase, quizId, studentId, { hasSubmitted: true });
+            publishedMap[quizId] = Boolean(solStatus.resultsPublished);
+          })
+        );
+        attempts = attempts.filter(a => !a.quizzes?.is_competitive || Boolean(publishedMap[a.quiz_id]));
+      }
+    }
 
     // 2. Compute analytics numbers
     const totalTests = attempts.length;
