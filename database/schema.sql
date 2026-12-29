@@ -84,6 +84,9 @@ CREATE TABLE quizzes (
   is_published BOOLEAN DEFAULT FALSE,
   is_competitive BOOLEAN DEFAULT FALSE,
   scheduled_start_at TIMESTAMPTZ,
+  registration_end_at TIMESTAMPTZ,
+  slot_capacity INT NOT NULL DEFAULT 50 CHECK (slot_capacity >= 1),
+  slot_gap_minutes INT NOT NULL DEFAULT 15 CHECK (slot_gap_minutes >= 0),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
@@ -159,6 +162,22 @@ CREATE TABLE quiz_permissions (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(quiz_id, student_id)
 );
+
+-- Quiz Registrations Table (For slot-wise competitive quiz registration)
+CREATE TABLE quiz_registrations (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  quiz_id UUID NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+  student_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  slot_number INT NOT NULL CHECK (slot_number >= 1),
+  slot_start_at TIMESTAMPTZ NOT NULL,
+  slot_end_at TIMESTAMPTZ NOT NULL,
+  registered_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(quiz_id, student_id)
+);
+
+CREATE INDEX idx_quiz_registrations_quiz ON quiz_registrations(quiz_id);
+CREATE INDEX idx_quiz_registrations_student ON quiz_registrations(student_id);
+CREATE INDEX idx_quiz_registrations_quiz_slot ON quiz_registrations(quiz_id, slot_number);
 
 -- Create indexes for better performance
 CREATE INDEX idx_users_email ON users(email);

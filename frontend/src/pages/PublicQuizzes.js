@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { quizAPI } from '../services/api';
-import { formatSubmissionDate } from '../utils/dateHelper';
+import { formatSubmissionDate, formatQuizDateFromRegistrationEnd } from '../utils/dateHelper';
 import '../styles/LandingPage.css';
 
 const renderSubjectIcon = (subjectName) => {
@@ -243,7 +243,30 @@ const PublicQuizzes = () => {
                       <span className="meta-item">
                         <i className="fa-solid fa-clock"></i> {quiz.time_limit_minutes || 15} Mins
                       </span>
-                      {quiz.scheduled_start_at && (
+                      {quiz.requires_registration ? (
+                        <>
+                          <span className="meta-item" style={{ width: '100%', justifyContent: 'center', marginTop: '6px', color: '#4f46e5', fontWeight: 700 }}>
+                            <i className="fa-regular fa-calendar"></i> Quiz Date: {formatQuizDateFromRegistrationEnd(quiz.registration_end_at, quiz.quiz_date, Boolean(quiz.has_custom_registration_deadline))}
+                          </span>
+                          {quiz.registration_end_at && (
+                            <span
+                              className="meta-item"
+                              style={{
+                                width: '100%',
+                                justifyContent: 'center',
+                                marginTop: '4px',
+                                color: quiz.registration_open ? '#d97706' : '#dc2626',
+                                fontWeight: 700
+                              }}
+                            >
+                              <i className="fa-regular fa-clock"></i>{' '}
+                              {quiz.registration_open
+                                ? `Reg. Ends: ${formatSubmissionDate(quiz.registration_end_at)}`
+                                : `Reg. Closed: ${formatSubmissionDate(quiz.registration_end_at)}`}
+                            </span>
+                          )}
+                        </>
+                      ) : quiz.scheduled_start_at && (
                         <span className="meta-item" style={{ width: '100%', justifyContent: 'center', marginTop: '6px', color: '#d97706', fontWeight: 700 }}>
                           <i className="fa-regular fa-calendar"></i> Starts: {formatSubmissionDate(quiz.scheduled_start_at)}
                         </span>
@@ -256,7 +279,9 @@ const PublicQuizzes = () => {
                       className="start-quiz-btn"
                       style={{ color: getSubjectColorHex(quiz.subject), borderColor: `${getSubjectColorHex(quiz.subject)}33` }}
                     >
-                      Start Quiz
+                      {quiz.requires_registration
+                        ? (quiz.registration_open ? 'Register for Quiz' : 'Registration Closed')
+                        : 'Start Quiz'}
                       <i className="fa-solid fa-arrow-right start-arrow"></i>
                     </button>
                   </div>

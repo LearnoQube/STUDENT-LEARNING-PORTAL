@@ -40,6 +40,104 @@ export const formatSubmissionDate = (dateStr) => {
 };
 
 /**
+ * Formats a timestamp into a readable local date string ONLY (no time).
+ *
+ * @param {string|Date} dateStr - The timestamp to format.
+ * @returns {string} Formatted date (e.g., 'Dec 30, 2026') or 'N/A'.
+ */
+export const formatDateOnly = (dateStr) => {
+  if (!dateStr) return 'N/A';
+  const d = parseUtcTimestamp(dateStr);
+  if (!d) return String(dateStr);
+  return d.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric'
+  });
+};
+
+/**
+ * Formats a timestamp into a readable local time string ONLY (no date).
+ *
+ * @param {string|Date} dateStr - The timestamp to format.
+ * @returns {string} Formatted time (e.g., '4:30 PM') or 'N/A'.
+ */
+export const formatTimeOnly = (dateStr) => {
+  if (!dateStr) return 'N/A';
+  const d = parseUtcTimestamp(dateStr);
+  if (!d) return String(dateStr);
+  return d.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true
+  });
+};
+
+/**
+ * Derives the competitive quiz date (date only, in user's local timezone)
+ * from registration_end_at (+24 hours) when using the default 24h cutoff,
+ * or from fallbackQuizDate (YYYY-MM-DD) when an admin manually extended the deadline.
+ *
+ * @param {string|Date} registrationEndAt - The registration cutoff timestamp.
+ * @param {string} fallbackQuizDate - Optional YYYY-MM-DD fallback date string.
+ * @param {boolean} isCustomDeadline - Whether the admin manually overrode registration_end_at.
+ * @returns {string} Formatted local quiz date (e.g., 'Dec 30, 2026') or 'N/A'.
+ */
+export const formatQuizDateFromRegistrationEnd = (
+  registrationEndAt,
+  fallbackQuizDate = null,
+  isCustomDeadline = false
+) => {
+  const formatYmd = (ymd) => {
+    const [y, m, d] = String(ymd).trim().split('-').map(Number);
+    const localDate = new Date(y, m - 1, d);
+    return localDate.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+  };
+
+  if (isCustomDeadline && fallbackQuizDate && /^\d{4}-\d{2}-\d{2}$/.test(String(fallbackQuizDate).trim())) {
+    return formatYmd(fallbackQuizDate);
+  }
+
+  const regEnd = parseUtcTimestamp(registrationEndAt);
+  if (regEnd && !isCustomDeadline) {
+    const quizDay = new Date(regEnd.getTime() + 24 * 60 * 60 * 1000);
+    return quizDay.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+  }
+  if (fallbackQuizDate && /^\d{4}-\d{2}-\d{2}$/.test(String(fallbackQuizDate).trim())) {
+    return formatYmd(fallbackQuizDate);
+  }
+  if (regEnd) {
+    return regEnd.toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric'
+    });
+  }
+  return 'N/A';
+};
+
+/**
+ * Converts a UTC timestamp into a local `YYYY-MM-DDTHH:mm` value for `<input type="datetime-local">`.
+ *
+ * @param {string|Date} dateStr - The timestamp to convert.
+ * @returns {string} Local datetime-local value or empty string.
+ */
+export const toDatetimeLocalValue = (dateStr) => {
+  const d = parseUtcTimestamp(dateStr);
+  if (!d) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+/**
  * Formats the remaining duration until a target timestamp in ms.
  *
  * @param {number} targetMs - Target epoch time in milliseconds.

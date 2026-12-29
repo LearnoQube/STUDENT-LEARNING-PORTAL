@@ -20,9 +20,17 @@ import {
   BookOpen,
   RefreshCw,
   Unlock,
-  CalendarClock
+  CalendarClock,
+  Calendar,
+  TicketCheck
 } from 'lucide-react';
-import { formatSubmissionDate, parseUtcTimestamp, formatCountdown } from '../utils/dateHelper';
+import {
+  formatSubmissionDate,
+  formatTimeOnly,
+  formatQuizDateFromRegistrationEnd,
+  parseUtcTimestamp,
+  formatCountdown
+} from '../utils/dateHelper';
 
 // Helper function to format seconds to readable format
 const formatTimeTaken = (seconds) => {
@@ -56,6 +64,8 @@ const QuizPage = () => {
   const [error, setError] = useState(null);
   const [lockedQuiz, setLockedQuiz] = useState(null);
   const [notStartedQuiz, setNotStartedQuiz] = useState(null);
+  const [registrationQuiz, setRegistrationQuiz] = useState(null);
+  const [isRegistering, setIsRegistering] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [refreshTick, setRefreshTick] = useState(0);
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
@@ -152,6 +162,7 @@ const QuizPage = () => {
         setError(null);
         setLockedQuiz(null);
         setNotStartedQuiz(null);
+        setRegistrationQuiz(null);
         // Check if student already attempted
         try {
           const attemptResponse = await quizAPI.getMyAttempts(id);
@@ -198,11 +209,32 @@ const QuizPage = () => {
         console.error('Failed to fetch quiz:', error);
         if (
           error.response?.status === 403 &&
+          (error.response?.data?.code === 'REGISTRATION_REQUIRED' ||
+            error.response?.data?.code === 'REGISTRATION_CLOSED')
+        ) {
+          setRegistrationQuiz({
+            ...(error.response.data.quiz || { id, title: 'Competitive Quiz' }),
+            code: error.response.data.code,
+            registration_end_at: error.response.data.registration_end_at || error.response.data.quiz?.registration_end_at,
+            has_custom_registration_deadline: Boolean(
+              error.response.data.has_custom_registration_deadline ??
+              error.response.data.quiz?.has_custom_registration_deadline
+            ),
+            registration_open: error.response.data.code === 'REGISTRATION_REQUIRED',
+            quiz_date: error.response.data.quiz_date || error.response.data.quiz?.quiz_date
+          });
+          setNowMs(Date.now());
+          setQuiz(null);
+        } else if (
+          error.response?.status === 403 &&
           error.response?.data?.code === 'QUIZ_NOT_STARTED'
         ) {
           setNotStartedQuiz({
             ...(error.response.data.quiz || { id, title: 'Competitive Quiz' }),
-            scheduled_start_at: error.response.data.scheduled_start_at || error.response.data.quiz?.scheduled_start_at
+            scheduled_start_at: error.response.data.scheduled_start_at || error.response.data.quiz?.scheduled_start_at,
+            slot_number: error.response.data.slot_number || error.response.data.registration?.slot_number || null,
+            slot_start_at: error.response.data.slot_start_at || error.response.data.registration?.slot_start_at || error.response.data.scheduled_start_at,
+            slot_end_at: error.response.data.slot_end_at || error.response.data.registration?.slot_end_at || null
           });
           setNowMs(Date.now());
           setQuiz(null);
@@ -245,6 +277,51 @@ const QuizPage = () => {
     }, 1000);
     return () => clearInterval(interval);
   }, [notStartedQuiz]);
+
+  // Live countdown ticker for registration deadline
+  useEffect(() => {
+    if (!registrationQuiz?.registration_end_at || !registrationQuiz?.registration_open) return;
+    const regEndDate = parseUtcTimestamp(registrationQuiz.registration_end_at);
+    if (!regEndDate) return;
+    const targetMs = regEndDate.getTime();
+    const interval = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= targetMs) {
+        clearInterval(interval);
+        setRegistrationQuiz((prev) => (prev ? { ...prev, registration_open: false, code: 'REGISTRATION_CLOSED' } : prev));
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [registrationQuiz]);
+
+  const handleRegisterForQuiz = async () => {
+    if (isRegistering) return;
+    try {
+      setIsRegistering(true);
+      const res = await quizAPI.registerForQuiz(id);
+      const reg = res.data?.registration;
+      if (reg?.slot_start_at) {
+        const slotWindowText = reg.slot_end_at
+          ? `${formatSubmissionDate(reg.slot_start_at)} – ${formatTimeOnly(reg.slot_end_at)}`
+          : formatSubmissionDate(reg.slot_start_at);
+        showAlert(
+          `Registered successfully! You are assigned to Slot ${reg.slot_number}. Your quiz time: ${slotWindowText}`,
+          'success'
+        );
+      } else {
+        showAlert(res.data?.message || 'Registered successfully!', 'success');
+      }
+      setRegistrationQuiz(null);
+      setRefreshTick((n) => n + 1);
+    } catch (err) {
+      const msg = err?.response?.data?.error || 'Failed to register for this quiz.';
+      showAlert(msg, 'error');
+      setRefreshTick((n) => n + 1);
+    } finally {
+      setIsRegistering(false);
+    }
+  };
 
   // Countdown timer thread
   useEffect(() => {
@@ -341,10 +418,129 @@ const QuizPage = () => {
   }
 
   // ----------------------------------------------------
+  // RENDER COMPONENT: COMPETITIVE QUIZ REGISTRATION REQUIRED / CLOSED
+  // (Before registration: show ONLY quiz date and registration end date & time)
+  // ----------------------------------------------------
+  if (registrationQuiz) {
+    const regEndDate = parseUtcTimestamp(registrationQuiz.registration_end_at);
+    const isRegOpen = Boolean(registrationQuiz.registration_open && regEndDate && regEndDate.getTime() > nowMs);
+    const quizDateLabel = formatQuizDateFromRegistrationEnd(
+      registrationQuiz.registration_end_at,
+      registrationQuiz.quiz_date,
+      Boolean(registrationQuiz.has_custom_registration_deadline)
+    );
+    const regCountdown = regEndDate && isRegOpen ? formatCountdown(regEndDate.getTime(), nowMs) : null;
+
+    return (
+      <StudentLayout>
+        <GoBackButton to={backPath} replace={true} />
+        <div className={`bg-white dark:bg-slate-900 rounded-3xl border p-10 md:p-12 text-center shadow-saas max-w-lg mx-auto my-12 ${
+          isRegOpen
+            ? 'border-indigo-200/80 dark:border-indigo-900/50'
+            : 'border-rose-200/80 dark:border-rose-900/50'
+        }`}>
+          <div className={`w-16 h-16 rounded-2xl border flex items-center justify-center mx-auto mb-4 shadow-sm ${
+            isRegOpen
+              ? 'bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900/50 text-indigo-600 dark:text-indigo-400'
+              : 'bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/50 text-rose-600 dark:text-rose-400'
+          }`}>
+            {isRegOpen ? <TicketCheck className="w-8 h-8 stroke-2" /> : <Lock className="w-8 h-8 stroke-2" />}
+          </div>
+          <div className={`inline-block px-3 py-1 rounded-full font-extrabold text-[10px] uppercase tracking-wider mb-2 ${
+            isRegOpen
+              ? 'bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300'
+              : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+          }`}>
+            {isRegOpen ? 'Registration Required' : 'Registration Closed'}
+          </div>
+          <h4 className="font-black text-slate-850 dark:text-white text-xl leading-tight font-sans">
+            {registrationQuiz.title}
+          </h4>
+
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
+            <div className="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-900/40">
+              <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                <Calendar className="w-3.5 h-3.5" />
+                Quiz Date
+              </div>
+              <div className="text-sm font-black text-slate-800 dark:text-white mt-1">
+                {quizDateLabel}
+              </div>
+            </div>
+            <div className={`p-3.5 rounded-2xl border ${
+              isRegOpen
+                ? 'bg-amber-50/70 dark:bg-amber-950/25 border-amber-200/80 dark:border-amber-900/40'
+                : 'bg-rose-50/70 dark:bg-rose-950/25 border-rose-200/80 dark:border-rose-900/40'
+            }`}>
+              <div className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider ${
+                isRegOpen ? 'text-amber-700 dark:text-amber-400' : 'text-rose-700 dark:text-rose-400'
+              }`}>
+                <CalendarClock className="w-3.5 h-3.5" />
+                Registration Ends
+              </div>
+              <div className="text-xs font-black text-slate-800 dark:text-white mt-1">
+                {formatSubmissionDate(registrationQuiz.registration_end_at)}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-4 leading-relaxed">
+            {isRegOpen
+              ? 'Register separately for this competitive quiz to reserve your exam slot. Your assigned quiz start time will be shown immediately after registration.'
+              : 'Registration has closed. Because you did not register before the deadline, you cannot participate in this competitive quiz.'}
+          </p>
+
+          {regCountdown && (
+            <div className="mt-5 inline-flex flex-col items-center px-6 py-3.5 rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900/40">
+              <span className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-400">
+                Registration Closes In
+              </span>
+              <span className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1 tabular-nums">
+                {regCountdown}
+              </span>
+            </div>
+          )}
+
+          <div className="mt-6 flex items-center justify-center gap-3">
+            {isRegOpen && (
+              <button
+                type="button"
+                disabled={isRegistering}
+                onClick={handleRegisterForQuiz}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs transition-colors shadow-md disabled:opacity-60"
+              >
+                {isRegistering ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Registering...
+                  </>
+                ) : (
+                  <>
+                    <TicketCheck className="w-3.5 h-3.5" />
+                    Register for Quiz
+                  </>
+                )}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate(backPath)}
+              className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-bold text-xs transition-colors"
+            >
+              Back to {backLabel}
+            </button>
+          </div>
+        </div>
+      </StudentLayout>
+    );
+  }
+
+  // ----------------------------------------------------
   // RENDER COMPONENT: SCHEDULED QUIZ WAITING ROOM
   // ----------------------------------------------------
   if (notStartedQuiz) {
     const targetDate = parseUtcTimestamp(notStartedQuiz.scheduled_start_at);
+    const slotEndDate = notStartedQuiz.slot_end_at ? parseUtcTimestamp(notStartedQuiz.slot_end_at) : null;
     const countdownText = targetDate ? formatCountdown(targetDate.getTime(), nowMs) : null;
     return (
       <StudentLayout>
@@ -353,22 +549,34 @@ const QuizPage = () => {
           <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto mb-4 shadow-sm">
             <CalendarClock className="w-8 h-8 stroke-2" />
           </div>
-          <div className="inline-block px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-400 font-extrabold text-[10px] uppercase tracking-wider mb-2">
-            Upcoming Competitive Quiz
+          <div className="flex items-center justify-center gap-2 flex-wrap mb-2">
+            <div className="inline-block px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-400 font-extrabold text-[10px] uppercase tracking-wider">
+              Upcoming Competitive Quiz
+            </div>
+            {notStartedQuiz.slot_number && (
+              <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 font-extrabold text-[10px] uppercase tracking-wider">
+                <TicketCheck className="w-3 h-3" />
+                Registered • Slot {notStartedQuiz.slot_number}
+              </div>
+            )}
           </div>
           <h4 className="font-black text-slate-850 dark:text-white text-xl leading-tight font-sans">
             {notStartedQuiz.title}
           </h4>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-2.5 leading-relaxed">
-            This quiz has not started yet. It will open automatically on{' '}
+            {notStartedQuiz.slot_number
+              ? 'You are registered for this competitive quiz. '
+              : ''}
+            Your quiz {notStartedQuiz.slot_number ? `slot (Slot ${notStartedQuiz.slot_number}) ` : ''}will open automatically on{' '}
             <strong className="text-slate-700 dark:text-slate-200">
               {formatSubmissionDate(notStartedQuiz.scheduled_start_at)}
+              {slotEndDate ? ` – ${formatTimeOnly(slotEndDate)}` : ''}
             </strong>.
           </p>
           {countdownText && (
             <div className="mt-6 inline-flex flex-col items-center px-6 py-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900/40">
               <span className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-400">
-                Starts In
+                {notStartedQuiz.slot_number ? `Slot ${notStartedQuiz.slot_number} Starts In` : 'Starts In'}
               </span>
               <span className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1 tabular-nums">
                 {countdownText}
