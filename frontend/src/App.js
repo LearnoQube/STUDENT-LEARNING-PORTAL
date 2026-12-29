@@ -36,33 +36,57 @@ import Footer from './components/Footer';
 import AIMascot from './components/AIMascot';
 import './App.css';
 
+const scrollToTopInstant = () => {
+  try {
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+  } catch {
+    window.scrollTo(0, 0);
+  }
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+  document.querySelectorAll('[data-scroll-container="true"]').forEach((el) => {
+    el.scrollTop = 0;
+  });
+};
+
 const ScrollToTop = () => {
-  const { pathname, search, hash, state } = useLocation();
+  const { pathname, search, hash, state, key } = useLocation();
 
   useEffect(() => {
-    if (hash) {
-      const id = hash.replace('#', '');
-      const element = document.getElementById(id);
-      if (element) {
-        element.scrollIntoView({ behavior: 'smooth' });
-      } else {
-        const timer = setTimeout(() => {
-          const el = document.getElementById(id);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth' });
-          }
-        }, 100);
-        return () => clearTimeout(timer);
+    let rafId = null;
+    let timerId = null;
+
+    const scrollToHash = (id) => {
+      const el = document.getElementById(id);
+      if (el) {
+        const nav = document.getElementById('navigation');
+        const navHeight = nav ? nav.getBoundingClientRect().height : 0;
+        const targetTop = Math.max(0, el.getBoundingClientRect().top + window.scrollY - navHeight);
+        window.scrollTo({ top: targetTop, left: 0, behavior: 'smooth' });
+        return true;
       }
-    } else if (!state?.preserveScroll) {
-      window.scrollTo(0, 0);
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
-      document.querySelectorAll('[data-scroll-container="true"]').forEach((el) => {
-        el.scrollTop = 0;
+      return false;
+    };
+
+    if (hash && hash !== '#home') {
+      const id = hash.replace('#', '');
+      rafId = window.requestAnimationFrame(() => {
+        if (!scrollToHash(id)) {
+          timerId = window.setTimeout(() => {
+            scrollToHash(id);
+          }, 150);
+        }
       });
+    } else if (!state?.preserveScroll) {
+      scrollToTopInstant();
+      rafId = window.requestAnimationFrame(scrollToTopInstant);
     }
-  }, [pathname, search, hash, state]);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [pathname, search, hash, state, key]);
 
   return null;
 };

@@ -19,7 +19,7 @@
 
 #site-footer.premium-footer .footer-grid {
   display: grid !important;
-  grid-template-columns: 1.5fr 1fr 1fr 1.5fr !important;
+  grid-template-columns: 1.5fr 1fr 1.5fr !important;
   gap: 40px !important;
   margin-bottom: 50px !important;
 }
@@ -29,12 +29,20 @@
     grid-template-columns: 1fr 1fr !important;
     gap: 30px !important;
   }
+
+  #site-footer.premium-footer .footer-brand-col {
+    grid-column: 1 / -1 !important;
+  }
 }
 
 @media (max-width: 575px) {
   #site-footer.premium-footer .footer-grid {
     grid-template-columns: 1fr !important;
     gap: 30px !important;
+  }
+
+  #site-footer.premium-footer .footer-brand-col {
+    grid-column: auto !important;
   }
 }
 
@@ -134,6 +142,7 @@
   text-decoration: none !important;
   transition: all 0.25s ease !important;
   display: inline-block !important;
+  padding: 4px 0 !important;
 }
 
 #site-footer.premium-footer .footer-links-col ul li a:hover {
