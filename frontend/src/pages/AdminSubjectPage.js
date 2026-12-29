@@ -25,7 +25,8 @@ import {
   ListVideo,
   ArrowLeft,
   Layers,
-  Radio
+  Radio,
+  Trophy
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomSelect from '../components/dashboard/CustomSelect';
@@ -221,6 +222,9 @@ const AdminSubjectPage = () => {
     ['inventory', 'videos', 'quizzes', 'materials', 'live'].includes(initialTabParam) ? initialTabParam : 'inventory'
   );
   const [selectedClass, setSelectedClass] = useState(() => searchParams.get('class') || 'Class 6');
+  const [quizTypeTab, setQuizTypeTab] = useState(() =>
+    searchParams.get('quizType') === 'competitive' ? 'competitive' : 'normal'
+  );
   const hasInitializedClassRef = React.useRef(Boolean(searchParams.get('class')));
 
   useEffect(() => {
@@ -241,6 +245,11 @@ const AdminSubjectPage = () => {
     nextParams.set('tab', tabId);
     if (tabId !== 'videos') {
       nextParams.delete('playlist');
+    }
+    if (tabId !== 'quizzes') {
+      nextParams.delete('quizType');
+    } else {
+      nextParams.set('quizType', quizTypeTab);
     }
     if (['videos', 'quizzes', 'materials'].includes(tabId)) {
       nextParams.set('class', selectedClass);
@@ -399,6 +408,25 @@ const AdminSubjectPage = () => {
   const [quizPage, setQuizPage] = useState(1);
   const [viewingQuizQuestions, setViewingQuizQuestions] = useState(null);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
+
+  useEffect(() => {
+    const qt = searchParams.get('quizType');
+    if (qt === 'competitive' || qt === 'normal') {
+      setQuizTypeTab(qt);
+    }
+  }, [searchParams]);
+
+  const handleSelectQuizTypeTab = (type) => {
+    setQuizTypeTab(type);
+    setQuizPage(1);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', 'quizzes');
+    nextParams.set('quizType', type);
+    if (type === 'normal') {
+      nextParams.set('class', selectedClass);
+    }
+    setSearchParams(nextParams, { replace: true, state: { preserveScroll: true } });
+  };
   const loadRealQuizzes = async () => {
     try {
       const response = await fetch(`${getApiUrl()}/quizzes/admin/all-quizzes`, {
@@ -439,7 +467,8 @@ const AdminSubjectPage = () => {
             difficulty: q.difficulty || 'Medium',
             class: q.class || 'All Classes',
             visibility: q.visibility || 'Premium Only',
-            solutions_released: Boolean(q.solutions_released)
+            solutions_released: Boolean(q.solutions_released),
+            is_competitive: Boolean(q.is_competitive)
           };
         }));
         setQuizzes(mappedQuizzes);
@@ -501,7 +530,8 @@ const AdminSubjectPage = () => {
     if (!quiz?.id) return;
     const backToParams = new URLSearchParams();
     backToParams.set('tab', 'quizzes');
-    if (selectedClass) {
+    backToParams.set('quizType', quiz.is_competitive ? 'competitive' : quizTypeTab);
+    if (!quiz.is_competitive && selectedClass) {
       backToParams.set('class', selectedClass);
     }
     const backTo = `/admin/subject/${(subjectName || '').toLowerCase()}?${backToParams.toString()}`;
@@ -877,10 +907,20 @@ const AdminSubjectPage = () => {
     [videos, videoClassOptions]
   );
 
-  const quizClassOptions = React.useMemo(() => getClassTabOptions(quizzes), [quizzes]);
+  const normalQuizzes = React.useMemo(
+    () => quizzes.filter((q) => !q.is_competitive),
+    [quizzes]
+  );
+
+  const competitiveQuizzes = React.useMemo(
+    () => quizzes.filter((q) => Boolean(q.is_competitive)),
+    [quizzes]
+  );
+
+  const quizClassOptions = React.useMemo(() => getClassTabOptions(normalQuizzes), [normalQuizzes]);
   const quizClassCounts = React.useMemo(
-    () => countItemsByClass(quizzes, quizClassOptions),
-    [quizzes, quizClassOptions]
+    () => countItemsByClass(normalQuizzes, quizClassOptions),
+    [normalQuizzes, quizClassOptions]
   );
 
   const materialClassOptions = React.useMemo(() => getClassTabOptions(materials), [materials]);
@@ -939,8 +979,11 @@ const AdminSubjectPage = () => {
   );
 
   const classFilteredQuizzes = React.useMemo(
-    () => quizzes.filter((q) => matchesClassBucket(q.class, selectedClass)),
-    [quizzes, selectedClass]
+    () =>
+      quizTypeTab === 'competitive'
+        ? competitiveQuizzes
+        : normalQuizzes.filter((q) => matchesClassBucket(q.class, selectedClass)),
+    [quizTypeTab, competitiveQuizzes, normalQuizzes, selectedClass]
   );
 
   const classFilteredMaterials = React.useMemo(
@@ -1588,9 +1631,11 @@ const AdminSubjectPage = () => {
 
   // Quizzes Exporters
   const downloadQuizzesExcel = () => {
-    const headers = ['Quiz Title', 'Chapter', 'Total Questions', 'Passing Score', 'Duration Limit', 'Total Attempts', 'Pass Rate', 'Status'];
+    const isCompView = quizTypeTab === 'competitive';
+    const headers = ['Quiz Title', 'Type', 'Chapter', 'Total Questions', 'Passing Score', 'Duration Limit', 'Total Attempts', 'Pass Rate', 'Status'];
     const rows = filteredQuizzes.map(qz => [
       `"${qz.title}"`,
+      `"${qz.is_competitive ? 'Competitive' : 'Normal'}"`,
       `"${qz.chapter || 'N/A'}"`,
       `"${qz.questions}"`,
       `"${qz.passRate}"`,
@@ -1606,18 +1651,25 @@ const AdminSubjectPage = () => {
     const link = document.createElement('a');
     
     link.setAttribute('href', url);
-    link.setAttribute('download', `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_QuizzesList.csv`);
+    link.setAttribute(
+      'download',
+      isCompView
+        ? `LearnoQube_${currentSubject}_Competitive_QuizzesList.csv`
+        : `LearnoQube_${currentSubject}_${selectedClass.replace(/\s+/g, '_')}_Normal_QuizzesList.csv`
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
   const downloadQuizzesPDF = () => {
+    const isCompView = quizTypeTab === 'competitive';
+    const typeLabel = isCompView ? 'Competitive Quizzes' : `Normal Quizzes (${selectedClass})`;
     const printWindow = window.open('', '_blank');
     const printContent = `
       <html>
         <head>
-          <title>${currentSubject} - ${selectedClass} Exam Quizzes Report</title>
+          <title>${currentSubject} - ${typeLabel} Report</title>
           <style>
             body { font-family: 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #0f172a; }
             h1 { margin-bottom: 5px; font-size: 26px; color: #10b981; }
@@ -1631,12 +1683,13 @@ const AdminSubjectPage = () => {
           </style>
         </head>
         <body>
-          <h1>LearnoQube - ${currentSubject} (${selectedClass}) Exam Quizzes</h1>
+          <h1>LearnoQube - ${currentSubject} ${typeLabel}</h1>
           <p>Quiz Assessment Inventory — Generated on ${new Date().toLocaleDateString()}</p>
           <table>
             <thead>
               <tr>
                 <th>Quiz Assessment Title</th>
+                <th>Type</th>
                 <th>Chapter</th>
                 <th>Questions</th>
                 <th>Passing Mark</th>
@@ -1649,6 +1702,7 @@ const AdminSubjectPage = () => {
               ${filteredQuizzes.map(qz => `
                 <tr>
                   <td><strong>${qz.title}</strong></td>
+                  <td>${qz.is_competitive ? 'Competitive' : 'Normal'}</td>
                   <td>Unit ${qz.chapter || 'N/A'}</td>
                   <td>${qz.questions} Qs</td>
                   <td>${qz.passRate}</td>
@@ -2708,15 +2762,73 @@ const AdminSubjectPage = () => {
               exit={{ opacity: 0, y: -10 }}
               className="space-y-6"
             >
-              {renderClassTabsBar(quizClassOptions, quizClassCounts, 'quiz(zes)')}
+              {/* Separate Normal vs Competitive Quizzes Switcher */}
+              <div className="rounded-2xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="inline-flex items-center gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectQuizTypeTab('normal')}
+                    className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-black tracking-wide transition-all duration-150 whitespace-nowrap ${
+                      quizTypeTab === 'normal'
+                        ? 'bg-white dark:bg-slate-950 text-indigo-600 dark:text-indigo-400 shadow-sm border border-indigo-100 dark:border-indigo-900/40'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+                    <span>Normal Quizzes</span>
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black ${
+                        quizTypeTab === 'normal'
+                          ? 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300'
+                          : 'bg-slate-200/80 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {normalQuizzes.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectQuizTypeTab('competitive')}
+                    className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-black tracking-wide transition-all duration-150 whitespace-nowrap ${
+                      quizTypeTab === 'competitive'
+                        ? 'bg-white dark:bg-slate-950 text-amber-600 dark:text-amber-400 shadow-sm border border-amber-200/80 dark:border-amber-900/40'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 border border-transparent'
+                    }`}
+                  >
+                    <Trophy className="w-3.5 h-3.5 shrink-0" />
+                    <span>Competitive Quizzes</span>
+                    <span
+                      className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-black ${
+                        quizTypeTab === 'competitive'
+                          ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300'
+                          : 'bg-slate-200/80 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {competitiveQuizzes.length}
+                    </span>
+                  </button>
+                </div>
+
+                <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                  {quizTypeTab === 'competitive'
+                    ? 'Shown in the Competitive Quiz Portal across all classes.'
+                    : 'Course quizzes organized by class for subscribed students.'}
+                </span>
+              </div>
+
+              {quizTypeTab === 'normal' && renderClassTabsBar(quizClassOptions, quizClassCounts, 'normal quiz(zes)')}
 
               <div className="rounded-3xl bg-white dark:bg-[#0f172a]/95 border border-slate-200 dark:border-indigo-950/25 shadow-saas overflow-hidden">
                 <div className="p-6 border-b border-slate-100 dark:border-indigo-950/25 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1">
-                      <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{currentSubject} • {selectedClass} Database</span>
-                      <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans">
-                        Quiz Assessments Database
+                      <span className={`text-[10px] font-black uppercase tracking-widest ${quizTypeTab === 'competitive' ? 'text-amber-500' : 'text-indigo-500'}`}>
+                        {quizTypeTab === 'competitive'
+                          ? `${currentSubject} • Competitive Portal`
+                          : `${currentSubject} • ${selectedClass} Database`}
+                      </span>
+                      <h3 className="text-base font-black text-slate-850 dark:text-white tracking-tight font-sans flex items-center gap-2">
+                        {quizTypeTab === 'competitive' ? 'Competitive Quizzes Database' : 'Normal Quizzes Database'}
                       </h3>
                     </div>
                     <div className="flex items-center gap-2">
@@ -2788,17 +2900,34 @@ const AdminSubjectPage = () => {
                           <tr key={qz.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-900/35 transition-all duration-150">
                             <td className="py-3.5 px-6 font-bold text-slate-850 dark:text-slate-200">
                               <div className="flex items-center gap-3">
-                                <div className="w-8 h-8 rounded-lg bg-emerald-50 dark:bg-slate-900 border border-emerald-100 dark:border-indigo-950/40 flex items-center justify-center font-bold text-xs text-emerald-650 dark:text-emerald-400 shadow-sm shrink-0">
-                                  <ClipboardList className="w-3.5 h-3.5 text-emerald-600" />
+                                <div className={`w-8 h-8 rounded-lg border flex items-center justify-center font-bold text-xs shadow-sm shrink-0 ${
+                                  qz.is_competitive
+                                    ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/40 text-amber-600 dark:text-amber-400'
+                                    : 'bg-emerald-50 dark:bg-slate-900 border-emerald-100 dark:border-indigo-950/40 text-emerald-650 dark:text-emerald-400'
+                                }`}>
+                                  {qz.is_competitive
+                                    ? <Trophy className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                    : <ClipboardList className="w-3.5 h-3.5 text-emerald-600" />}
                                 </div>
                                 <div>
-                                  <span 
-                                    className="cursor-pointer hover:text-indigo-600 hover:underline transition-colors duration-150"
-                                    onClick={() => handleViewQuizQuestions(qz.id)}
-                                    title="Click to view quiz questions"
-                                  >
-                                    {qz.title}
-                                  </span>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span 
+                                      className="cursor-pointer hover:text-indigo-600 hover:underline transition-colors duration-150"
+                                      onClick={() => handleViewQuizQuestions(qz.id)}
+                                      title="Click to view quiz questions"
+                                    >
+                                      {qz.title}
+                                    </span>
+                                    {qz.is_competitive ? (
+                                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-400 text-[9px] font-black uppercase tracking-wider">
+                                        Competitive
+                                      </span>
+                                    ) : (
+                                      <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50 text-indigo-600 dark:text-indigo-400 text-[9px] font-black uppercase tracking-wider">
+                                        Normal
+                                      </span>
+                                    )}
+                                  </div>
                                   <span className="block text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase mt-0.5">Unit {qz.chapter || '1'} • {qz.difficulty || 'Medium'} • {qz.class || 'All Classes'}</span>
                                 </div>
                               </div>
@@ -2854,7 +2983,11 @@ const AdminSubjectPage = () => {
                       ) : (
                         <tr>
                           <td colSpan="8" className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10">
-                            <span>No exam quizzes found for {selectedClass} matching current filters.</span>
+                            <span>
+                              {quizTypeTab === 'competitive'
+                                ? `No competitive quizzes found for ${currentSubject} matching current filters.`
+                                : `No normal quizzes found for ${selectedClass} matching current filters.`}
+                            </span>
                           </td>
                         </tr>
                       )}
@@ -3629,8 +3762,19 @@ const AdminSubjectPage = () => {
                     <ClipboardList className="w-5 h-5 text-emerald-650 dark:text-emerald-400" />
                   </div>
                   <div>
-                    <h3 className="font-black text-slate-850 dark:text-slate-100 text-sm tracking-wide font-sans">
-                      {loadingQuestions ? 'Loading Quiz Details...' : viewingQuizQuestions?.title}
+                    <h3 className="font-black text-slate-850 dark:text-slate-100 text-sm tracking-wide font-sans flex flex-wrap items-center gap-2">
+                      <span>{loadingQuestions ? 'Loading Quiz Details...' : viewingQuizQuestions?.title}</span>
+                      {!loadingQuestions && viewingQuizQuestions && (
+                        viewingQuizQuestions.is_competitive ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-400 text-[9px] font-black uppercase tracking-wider">
+                            Competitive
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/50 text-indigo-600 dark:text-indigo-400 text-[9px] font-black uppercase tracking-wider">
+                            Normal
+                          </span>
+                        )
+                      )}
                     </h3>
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-0.5">
                       {loadingQuestions ? 'Please wait...' : `Subject: ${viewingQuizQuestions?.subject || 'N/A'} • ${viewingQuizQuestions?.time_limit_minutes || 30} mins`}
