@@ -502,6 +502,47 @@ router.put('/:id', authenticateToken, authorizeRole(['admin']), async (req, res)
   }
 });
 
+// Bulk Delete Materials (Admin Only)
+router.post('/bulk-delete', authenticateToken, authorizeRole(['admin']), async (req, res) => {
+  try {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'At least one material ID is required.' });
+    }
+
+    const uniqueIds = [...new Set(ids.filter(Boolean))];
+    if (uniqueIds.length === 0) {
+      return res.status(400).json({ error: 'No valid material IDs provided.' });
+    }
+
+    const DELETE_BATCH_SIZE = 100;
+    const deletedRows = [];
+    for (let i = 0; i < uniqueIds.length; i += DELETE_BATCH_SIZE) {
+      const idBatch = uniqueIds.slice(i, i + DELETE_BATCH_SIZE);
+      const { data, error } = await supabase
+        .from('study_materials')
+        .delete()
+        .in('id', idBatch)
+        .select('id');
+
+      if (error) {
+        return res.status(400).json({ error: error.message });
+      }
+      if (Array.isArray(data)) {
+        deletedRows.push(...data);
+      }
+    }
+
+    res.json({
+      message: `${deletedRows.length} material(s) deleted successfully`,
+      deletedCount: deletedRows.length,
+      deletedIds: deletedRows.map((row) => row.id)
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Delete Material (Admin Only)
 router.delete('/:id', authenticateToken, authorizeRole(['admin']), async (req, res) => {
   try {

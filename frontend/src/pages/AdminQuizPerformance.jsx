@@ -56,7 +56,7 @@ const AdminQuizPerformance = () => {
 
   const currentSubject = (subjectName || '').toUpperCase();
   const subjectSlug = (subjectName || '').toLowerCase();
-  const backTo = location.state?.backTo || `/admin/subject/${subjectSlug}?tab=quizzes`;
+  const backTo = location.state?.backTo || `/admin/subject/${subjectSlug}/quizzes`;
 
   const [quiz, setQuiz] = useState(location.state?.quiz || null);
   const [attempts, setAttempts] = useState([]);

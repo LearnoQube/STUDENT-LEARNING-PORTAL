@@ -90,7 +90,8 @@ export const materialAPI = {
   getMaterialContent: (id) => API.get(`/materials/${id}/content`, { responseType: 'arraybuffer' }),
   getMaterialViewerFallback: (id) => API.get(`/materials/${id}/viewer-fallback`),
   updateMaterial: (id, data) => API.put(`/materials/${id}`, data),
-  deleteMaterial: (id) => API.delete(`/materials/${id}`)
+  deleteMaterial: (id) => API.delete(`/materials/${id}`),
+  bulkDeleteMaterials: (ids) => API.post('/materials/bulk-delete', { ids })
 };
 
 // Quiz APIs
