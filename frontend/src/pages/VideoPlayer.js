@@ -130,7 +130,7 @@ const VideoPlayer = () => {
 
   const backPath = isAdmin
     ? location.state?.backTo ||
-      (video?.subject ? `/admin/subject/${video.subject.toLowerCase()}?tab=videos` : '/admin/videos')
+      (video?.subject ? `/admin/subject/${video.subject.toLowerCase()}/videos` : '/admin/videos')
     : location.state?.backTo || '/student/videos';
 
   const navigateToVideo = (targetId) => {

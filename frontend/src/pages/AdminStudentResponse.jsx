@@ -23,7 +23,7 @@ const AdminStudentResponse = () => {
   const performancePath =
     location.state?.backTo || `/admin/subject/${subjectSlug}/quizzes/${quizId}/performance`;
   const quizzesPath =
-    location.state?.parentBackTo || `/admin/subject/${subjectSlug}?tab=quizzes`;
+    location.state?.parentBackTo || `/admin/subject/${subjectSlug}/quizzes`;
 
   const [quiz, setQuiz] = useState(null);
   const [attempt, setAttempt] = useState(location.state?.attempt || null);

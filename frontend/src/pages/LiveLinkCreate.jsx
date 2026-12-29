@@ -141,7 +141,7 @@ const LiveLinkCreate = () => {
       }
       redirectTimerRef.current = setTimeout(() => {
         setToast(null);
-        navigate(`/admin/subject/${subjectSlug}?tab=live`);
+        navigate(`/admin/subject/${subjectSlug}/live`);
       }, 1500);
     } catch (err) {
       console.error('Failed to save subject live class:', err);
@@ -181,7 +181,7 @@ const LiveLinkCreate = () => {
         <div className="flex items-center">
           <button
             type="button"
-            onClick={() => navigate(`/admin/subject/${subjectSlug}?tab=live`)}
+            onClick={() => navigate(`/admin/subject/${subjectSlug}/live`)}
             className="flex items-center gap-1.5 py-2 px-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 font-bold text-xs transition-colors shadow-sm"
           >
             <ArrowLeft className="w-4 h-4" />
