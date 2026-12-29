@@ -30,6 +30,7 @@ const AdminQuizzes = () => {
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [deletingQuizId, setDeletingQuizId] = useState(null);
   const [subjectFilter, setSubjectFilter] = useState('');
+  const [manageQuizType, setManageQuizType] = useState('normal'); // 'normal' or 'competitive'
   const [viewingQuizQuestions, setViewingQuizQuestions] = useState(null);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
 
@@ -603,9 +604,13 @@ const AdminQuizzes = () => {
     }
   };
 
-  const filteredQuizzes = subjectFilter
+  const subjectFilteredQuizzes = subjectFilter
     ? quizzes.filter(quiz => quiz.subject === subjectFilter)
     : quizzes;
+
+  const normalQuizzes = subjectFilteredQuizzes.filter(quiz => !quiz.is_competitive);
+  const competitiveQuizzes = subjectFilteredQuizzes.filter(quiz => Boolean(quiz.is_competitive));
+  const filteredQuizzes = manageQuizType === 'competitive' ? competitiveQuizzes : normalQuizzes;
 
   return (
     <div className="admin-quizzes">
@@ -969,12 +974,31 @@ const AdminQuizzes = () => {
         ) : (
           // MANAGE QUIZZES TAB
           <div className="quiz-management">
-            <h2>All Quizzes</h2>
+            <h2>{manageQuizType === 'competitive' ? 'Competitive Quizzes' : 'Normal Quizzes'}</h2>
             {message && (
               <div className={`message ${message.includes('Error') ? 'error' : 'success'}`}>
                 {message}
               </div>
             )}
+
+            <div className="quiz-type-tabs">
+              <button
+                type="button"
+                className={`quiz-type-tab ${manageQuizType === 'normal' ? 'active normal' : ''}`}
+                onClick={() => setManageQuizType('normal')}
+              >
+                📘 Normal Quizzes
+                <span className="quiz-type-count">{normalQuizzes.length}</span>
+              </button>
+              <button
+                type="button"
+                className={`quiz-type-tab ${manageQuizType === 'competitive' ? 'active competitive' : ''}`}
+                onClick={() => setManageQuizType('competitive')}
+              >
+                🏆 Competitive Quizzes
+                <span className="quiz-type-count">{competitiveQuizzes.length}</span>
+              </button>
+            </div>
 
             <div className="filter-section">
               <label htmlFor="subject-filter">Filter by Subject:</label>
@@ -1002,7 +1026,10 @@ const AdminQuizzes = () => {
             ) : quizzes.length === 0 ? (
               <p className="no-data">No quizzes found. Create one in the Create Quiz tab.</p>
             ) : filteredQuizzes.length === 0 ? (
-              <p className="no-data">No quizzes found for the selected subject.</p>
+              <p className="no-data">
+                No {manageQuizType === 'competitive' ? 'competitive' : 'normal'} quizzes found
+                {subjectFilter ? ' for the selected subject' : ''}.
+              </p>
             ) : (
               <div className="quizzes-list">
                 {filteredQuizzes.map((quiz) => (
@@ -1021,6 +1048,12 @@ const AdminQuizzes = () => {
                       </span>
                     </div>
                     <div className="quiz-card-content">
+                      <p>
+                        <strong>Type:</strong>{' '}
+                        <span className={`quiz-type-badge ${quiz.is_competitive ? 'competitive' : 'normal'}`}>
+                          {quiz.is_competitive ? '🏆 Competitive' : '📘 Normal'}
+                        </span>
+                      </p>
                       <p><strong>Subject:</strong> {quiz.subject || 'N/A'}</p>
                       <p><strong>Class:</strong> {quiz.class || 'All Classes'}</p>
                       <p>
@@ -1338,8 +1371,13 @@ const AdminQuizzes = () => {
                           <ClipboardList className="w-5 h-5 text-emerald-500" style={{ width: '20px', height: '20px' }} />
                         </div>
                         <div>
-                          <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#fff', fontWeight: 800 }}>
-                            {loadingQuestions ? 'Loading Quiz Details...' : viewingQuizQuestions?.title}
+                          <h3 style={{ margin: 0, fontSize: '1.25rem', color: '#fff', fontWeight: 800, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                            <span>{loadingQuestions ? 'Loading Quiz Details...' : viewingQuizQuestions?.title}</span>
+                            {!loadingQuestions && viewingQuizQuestions && (
+                              <span className={`quiz-type-badge ${viewingQuizQuestions.is_competitive ? 'competitive' : 'normal'}`}>
+                                {viewingQuizQuestions.is_competitive ? '🏆 Competitive' : '📘 Normal'}
+                              </span>
+                            )}
                           </h3>
                           <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#a0aec0' }}>
                             {loadingQuestions ? 'Please wait...' : `Subject: ${viewingQuizQuestions?.subject || 'N/A'} • ${viewingQuizQuestions?.time_limit_minutes || 30} mins`}

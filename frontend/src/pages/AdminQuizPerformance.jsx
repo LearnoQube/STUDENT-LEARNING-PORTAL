@@ -78,7 +78,8 @@ const AdminQuizPerformance = () => {
           chapter: quizData.chapter || '1',
           difficulty: quizData.difficulty || 'Medium',
           class: quizData.class || 'All Classes',
-          status: quizData.is_published ? 'Active' : 'Draft'
+          status: quizData.is_published ? 'Active' : 'Draft',
+          is_competitive: Boolean(quizData.is_competitive)
         });
       }
 
@@ -297,6 +298,15 @@ const AdminQuizPerformance = () => {
 
             {quiz && (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <span
+                  className={`px-3 py-1.5 rounded-xl border text-[11px] font-black uppercase tracking-wider ${
+                    quiz.is_competitive
+                      ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/40 text-amber-700 dark:text-amber-300'
+                      : 'bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900/40 text-indigo-700 dark:text-indigo-300'
+                  }`}
+                >
+                  {quiz.is_competitive ? 'Competitive' : 'Normal'}
+                </span>
                 {quiz.chapter && (
                   <span className="px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300">
                     Unit {quiz.chapter}
