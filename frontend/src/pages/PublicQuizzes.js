@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { quizAPI } from '../services/api';
+import { formatSubmissionDate } from '../utils/dateHelper';
 import '../styles/LandingPage.css';
 
 const renderSubjectIcon = (subjectName) => {
@@ -242,6 +243,11 @@ const PublicQuizzes = () => {
                       <span className="meta-item">
                         <i className="fa-solid fa-clock"></i> {quiz.time_limit_minutes || 15} Mins
                       </span>
+                      {quiz.scheduled_start_at && (
+                        <span className="meta-item" style={{ width: '100%', justifyContent: 'center', marginTop: '6px', color: '#d97706', fontWeight: 700 }}>
+                          <i className="fa-regular fa-calendar"></i> Starts: {formatSubmissionDate(quiz.scheduled_start_at)}
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="quiz-card-bottom">

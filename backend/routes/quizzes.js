@@ -12,6 +12,12 @@ const {
   sanitizeQuestionsForStudent,
   sanitizeResponsesForStudent
 } = require('../utils/quizSolutions');
+const {
+  parseScheduledStartAt,
+  isQuizNotStartedYet,
+  decorateQuizSchedule,
+  buildNotStartedPayload
+} = require('../utils/quizSchedule');
 
 const router = express.Router();
 
@@ -115,12 +121,12 @@ const insertQuestionsWithExplanationFallback = async (questionsData) => {
 const decorateQuizForAdmin = (quiz) => {
   if (!quiz) return quiz;
   const visibility = normalizeVisibility(quiz.visibility);
-  return {
+  return decorateQuizSchedule({
     ...quiz,
     visibility,
     is_premium: visibility !== 'Public',
     solutions_released: Boolean(quiz.solutions_released)
-  };
+  });
 };
 
 const subjectsMatch = (a, b) => {
@@ -177,7 +183,9 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
       duration,
       subject,
       questions,
-      visibility
+      visibility,
+      is_competitive,
+      scheduled_start_at
     } = req.body;
 
     const quizId = uuidv4();
@@ -211,26 +219,50 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
     const finalTotalQuestions = total_questions !== undefined ? total_questions : (questions ? questions.length : 0);
     const normalizedQuizClass = normalizeClassSelection(req.body.classes ?? req.body.class ?? req.body.quizClass);
     const normalizedVisibility = normalizeVisibility(visibility);
+    const isComp = Boolean(is_competitive);
+    const parsedStart = isComp
+      ? parseScheduledStartAt(scheduled_start_at)
+      : { value: null, error: null };
 
-    const { data: quizData, error: quizError } = await supabase
+    if (parsedStart.error) {
+      return res.status(400).json({ error: parsedStart.error });
+    }
+
+    const quizInsertPayload = {
+      id: quizId,
+      title,
+      description: description || '',
+      created_by: req.user.id,
+      total_questions: finalTotalQuestions,
+      passing_score: finalPassingScore,
+      time_limit_minutes: finalTimeLimit,
+      subject,
+      class: normalizedQuizClass,
+      visibility: normalizedVisibility,
+      is_published: true, // Manual quizzes are published immediately
+      is_competitive: isComp,
+      scheduled_start_at: parsedStart.value
+    };
+
+    let { data: quizData, error: quizError } = await supabase
       .from('quizzes')
-      .insert([
-        {
-          id: quizId,
-          title,
-          description: description || '',
-          created_by: req.user.id,
-          total_questions: finalTotalQuestions,
-          passing_score: finalPassingScore,
-          time_limit_minutes: finalTimeLimit,
-          subject,
-          class: normalizedQuizClass,
-          visibility: normalizedVisibility,
-          is_published: true, // Manual quizzes are published immediately
-          is_competitive: req.body.is_competitive || false
-        }
-      ])
+      .insert([quizInsertPayload])
       .select();
+
+    if (quizError && isMissingColumnError(quizError, 'scheduled_start_at')) {
+      if (parsedStart.value) {
+        return res.status(400).json({
+          error: "Database column 'quizzes.scheduled_start_at' is missing. Run this SQL in Supabase SQL Editor: ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS scheduled_start_at TIMESTAMPTZ;"
+        });
+      }
+      const { scheduled_start_at: _unused, ...legacyPayload } = quizInsertPayload;
+      const retry = await supabase
+        .from('quizzes')
+        .insert([legacyPayload])
+        .select();
+      quizData = retry.data;
+      quizError = retry.error;
+    }
 
     if (quizError) {
       if (isMissingVisibilityColumnError(quizError)) {
@@ -359,7 +391,7 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
 
     res.status(201).json({
       message: 'Quiz created successfully',
-      quiz: quizData[0],
+      quiz: decorateQuizSchedule(quizData[0]),
       ...(schemaWarning ? { warning: schemaWarning } : {})
     });
   } catch (err) {
@@ -436,7 +468,7 @@ router.get('/', async (req, res) => {
 
         const enrichedCompetitiveQuizzes = (competitiveQuizzes || []).map(q => {
           const attempt = attemptsMap[q.id] || null;
-          return {
+          return decorateQuizSchedule({
             ...q,
             attempt: attempt ? {
               id: attempt.id,
@@ -444,7 +476,7 @@ router.get('/', async (req, res) => {
               is_passed: attempt.is_passed,
               percentage: attempt.percentage
             } : null
-          };
+          });
         });
 
         return res.json(enrichedCompetitiveQuizzes);
@@ -567,7 +599,7 @@ router.get('/', async (req, res) => {
       return res.status(400).json({ error: error.message });
     }
 
-    return res.json(competitiveQuizzes);
+    return res.json((competitiveQuizzes || []).map(decorateQuizSchedule));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -591,6 +623,9 @@ router.get('/:id', authenticateToken, async (req, res) => {
       if (req.user.loginType === 'quiz') {
         if (!quizData.is_competitive) {
           return res.status(403).json({ error: 'Access denied. This quiz is only available through the courses portal.' });
+        }
+        if (isQuizNotStartedYet(quizData)) {
+          return res.status(403).json(buildNotStartedPayload(quizData));
         }
       } else {
         // In courses portal: strictly deny access to competitive quizzes
@@ -638,7 +673,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
       : sanitizeQuestionsForStudent(questionsData, solStatus.canViewSolutions);
 
     res.json({
-      ...quizData,
+      ...decorateQuizSchedule(quizData),
       questions: safeQuestions,
       solutionsStatus: toPublicSolutionStatus(solStatus)
     });
@@ -654,9 +689,24 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
 
     // Security guard: verify student is allowed to take this test
     if (req.user.loginType === 'quiz') {
-      const { data: qCheck } = await supabase.from('quizzes').select('is_competitive').eq('id', quizId).single();
+      let qCheckRes = await supabase
+        .from('quizzes')
+        .select('id, title, description, subject, total_questions, passing_score, time_limit_minutes, is_competitive, scheduled_start_at')
+        .eq('id', quizId)
+        .single();
+      if (qCheckRes.error && isMissingColumnError(qCheckRes.error, 'scheduled_start_at')) {
+        qCheckRes = await supabase
+          .from('quizzes')
+          .select('is_competitive')
+          .eq('id', quizId)
+          .single();
+      }
+      const qCheck = qCheckRes.data;
       if (!qCheck || !qCheck.is_competitive) {
         return res.status(403).json({ error: 'Access denied. This quiz is only available through the courses portal.' });
+      }
+      if (isQuizNotStartedYet(qCheck)) {
+        return res.status(403).json(buildNotStartedPayload(qCheck));
       }
     } else {
       const { data: qCheck } = await supabase.from('quizzes').select('subject, is_competitive, visibility').eq('id', quizId).single();
@@ -1305,7 +1355,7 @@ router.post('/extract-visual', authenticateToken, authorizeRole(['admin']), asyn
 // Create Quiz from Extracted Questions
 router.post('/from-document', authenticateToken, authorizeRole(['admin']), async (req, res) => {
   try {
-    const { title, description, passing_score, time_limit_minutes, subject, questions, visibility } = req.body;
+    const { title, description, passing_score, time_limit_minutes, subject, questions, visibility, is_competitive, scheduled_start_at } = req.body;
 
     if (!title || !questions || questions.length === 0) {
       return res.status(400).json({ error: 'Title and questions are required' });
@@ -1329,26 +1379,51 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
 
     const normalizedQuizClass = normalizeClassSelection(req.body.classes ?? req.body.class ?? req.body.quizClass);
     const normalizedVisibility = normalizeVisibility(visibility);
+    const isComp = Boolean(is_competitive);
+    const parsedStart = isComp
+      ? parseScheduledStartAt(scheduled_start_at)
+      : { value: null, error: null };
+
+    if (parsedStart.error) {
+      return res.status(400).json({ error: parsedStart.error });
+    }
+
+    const fromDocPayload = {
+      id: quizId,
+      title,
+      description,
+      created_by: req.user.id,
+      total_questions: questions.length,
+      passing_score: passing_score || 50,
+      time_limit_minutes: time_limit_minutes || 30,
+      subject: quizSubject,
+      class: normalizedQuizClass,
+      visibility: normalizedVisibility,
+      is_published: true,
+      is_competitive: isComp,
+      scheduled_start_at: parsedStart.value
+    };
 
     // Create quiz
-    const { data: quizData, error: quizError } = await supabase
+    let { data: quizData, error: quizError } = await supabase
       .from('quizzes')
-      .insert([
-        {
-          id: quizId,
-          title,
-          description,
-          created_by: req.user.id,
-          total_questions: questions.length,
-          passing_score: passing_score || 50,
-          time_limit_minutes: time_limit_minutes || 30,
-          subject: quizSubject,
-          class: normalizedQuizClass,
-          visibility: normalizedVisibility,
-          is_published: true
-        }
-      ])
+      .insert([fromDocPayload])
       .select();
+
+    if (quizError && isMissingColumnError(quizError, 'scheduled_start_at')) {
+      if (parsedStart.value) {
+        return res.status(400).json({
+          error: "Database column 'quizzes.scheduled_start_at' is missing. Run this SQL in Supabase SQL Editor: ALTER TABLE quizzes ADD COLUMN IF NOT EXISTS scheduled_start_at TIMESTAMPTZ;"
+        });
+      }
+      const { scheduled_start_at: _unused, ...legacyFromDoc } = fromDocPayload;
+      const retry = await supabase
+        .from('quizzes')
+        .insert([legacyFromDoc])
+        .select();
+      quizData = retry.data;
+      quizError = retry.error;
+    }
 
     if (quizError) {
       if (isMissingVisibilityColumnError(quizError)) {
@@ -1445,7 +1520,7 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
 
     res.status(201).json({
       message: 'Quiz created successfully from document',
-      quiz: quizData[0],
+      quiz: decorateQuizSchedule(quizData[0]),
       questions_count: questions.length,
       ...(schemaWarning ? { warning: schemaWarning } : {})
     });

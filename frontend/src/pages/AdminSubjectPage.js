@@ -40,6 +40,7 @@ import PlaylistImportPanel from '../components/video/PlaylistImportPanel';
 import SubjectLiveClassPanel from '../components/dashboard/SubjectLiveClassPanel';
 import MaterialViewerModal from '../components/MaterialViewerModal';
 import { validateGoogleDriveUrl } from '../utils/driveHelper';
+import { formatSubmissionDate } from '../utils/dateHelper';
 import {
   getYoutubeId,
   getYoutubePlaylistId,
@@ -468,7 +469,8 @@ const AdminSubjectPage = () => {
             class: q.class || 'All Classes',
             visibility: q.visibility || 'Premium Only',
             solutions_released: Boolean(q.solutions_released),
-            is_competitive: Boolean(q.is_competitive)
+            is_competitive: Boolean(q.is_competitive),
+            scheduled_start_at: q.scheduled_start_at || null
           };
         }));
         setQuizzes(mappedQuizzes);
@@ -2929,6 +2931,11 @@ const AdminSubjectPage = () => {
                                     )}
                                   </div>
                                   <span className="block text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase mt-0.5">Unit {qz.chapter || '1'} • {qz.difficulty || 'Medium'} • {qz.class || 'All Classes'}</span>
+                                  {qz.is_competitive && qz.scheduled_start_at && (
+                                    <span className="block text-[9.5px] font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                                      Starts: {formatSubmissionDate(qz.scheduled_start_at)}
+                                    </span>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -3777,7 +3784,9 @@ const AdminSubjectPage = () => {
                       )}
                     </h3>
                     <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-0.5">
-                      {loadingQuestions ? 'Please wait...' : `Subject: ${viewingQuizQuestions?.subject || 'N/A'} • ${viewingQuizQuestions?.time_limit_minutes || 30} mins`}
+                      {loadingQuestions
+                        ? 'Please wait...'
+                        : `Subject: ${viewingQuizQuestions?.subject || 'N/A'} • ${viewingQuizQuestions?.time_limit_minutes || 30} mins${viewingQuizQuestions?.is_competitive && viewingQuizQuestions?.scheduled_start_at ? ` • Starts: ${formatSubmissionDate(viewingQuizQuestions.scheduled_start_at)}` : ''}`}
                     </p>
                   </div>
                 </div>

@@ -83,6 +83,7 @@ CREATE TABLE quizzes (
   visibility VARCHAR(50) DEFAULT 'Premium Only',
   is_published BOOLEAN DEFAULT FALSE,
   is_competitive BOOLEAN DEFAULT FALSE,
+  scheduled_start_at TIMESTAMPTZ,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );

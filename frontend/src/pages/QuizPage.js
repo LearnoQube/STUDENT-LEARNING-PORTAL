@@ -19,8 +19,10 @@ import {
   Loader2,
   BookOpen,
   RefreshCw,
-  Unlock
+  Unlock,
+  CalendarClock
 } from 'lucide-react';
+import { formatSubmissionDate, parseUtcTimestamp, formatCountdown } from '../utils/dateHelper';
 
 // Helper function to format seconds to readable format
 const formatTimeTaken = (seconds) => {
@@ -53,6 +55,8 @@ const QuizPage = () => {
   const [quiz, setQuiz] = useState(null);
   const [error, setError] = useState(null);
   const [lockedQuiz, setLockedQuiz] = useState(null);
+  const [notStartedQuiz, setNotStartedQuiz] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [refreshTick, setRefreshTick] = useState(0);
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
   const [answers, setAnswers] = useState({});
@@ -147,6 +151,7 @@ const QuizPage = () => {
         setLoading(true);
         setError(null);
         setLockedQuiz(null);
+        setNotStartedQuiz(null);
         // Check if student already attempted
         try {
           const attemptResponse = await quizAPI.getMyAttempts(id);
@@ -193,6 +198,16 @@ const QuizPage = () => {
         console.error('Failed to fetch quiz:', error);
         if (
           error.response?.status === 403 &&
+          error.response?.data?.code === 'QUIZ_NOT_STARTED'
+        ) {
+          setNotStartedQuiz({
+            ...(error.response.data.quiz || { id, title: 'Competitive Quiz' }),
+            scheduled_start_at: error.response.data.scheduled_start_at || error.response.data.quiz?.scheduled_start_at
+          });
+          setNowMs(Date.now());
+          setQuiz(null);
+        } else if (
+          error.response?.status === 403 &&
           error.response?.data?.code === 'SUBSCRIPTION_REQUIRED'
         ) {
           setLockedQuiz(error.response.data.quiz || { id, title: 'Premium Mock Quiz' });
@@ -207,6 +222,29 @@ const QuizPage = () => {
 
     fetchQuiz();
   }, [id, loginType, refreshTick]);
+
+  // Live countdown ticker when waiting for a scheduled competitive quiz to start
+  useEffect(() => {
+    if (!notStartedQuiz?.scheduled_start_at) return;
+    const targetDate = parseUtcTimestamp(notStartedQuiz.scheduled_start_at);
+    if (!targetDate) return;
+    const targetMs = targetDate.getTime();
+    if (Date.now() >= targetMs) {
+      setNotStartedQuiz(null);
+      setRefreshTick((n) => n + 1);
+      return;
+    }
+    const interval = setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= targetMs) {
+        clearInterval(interval);
+        setNotStartedQuiz(null);
+        setRefreshTick((n) => n + 1);
+      }
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [notStartedQuiz]);
 
   // Countdown timer thread
   useEffect(() => {
@@ -297,6 +335,63 @@ const QuizPage = () => {
               setRefreshTick((n) => n + 1);
             }}
           />
+        </div>
+      </StudentLayout>
+    );
+  }
+
+  // ----------------------------------------------------
+  // RENDER COMPONENT: SCHEDULED QUIZ WAITING ROOM
+  // ----------------------------------------------------
+  if (notStartedQuiz) {
+    const targetDate = parseUtcTimestamp(notStartedQuiz.scheduled_start_at);
+    const countdownText = targetDate ? formatCountdown(targetDate.getTime(), nowMs) : null;
+    return (
+      <StudentLayout>
+        <GoBackButton to={backPath} replace={true} />
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-amber-200/80 dark:border-amber-900/50 p-10 md:p-12 text-center shadow-saas max-w-lg mx-auto my-12">
+          <div className="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto mb-4 shadow-sm">
+            <CalendarClock className="w-8 h-8 stroke-2" />
+          </div>
+          <div className="inline-block px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-400 font-extrabold text-[10px] uppercase tracking-wider mb-2">
+            Upcoming Competitive Quiz
+          </div>
+          <h4 className="font-black text-slate-850 dark:text-white text-xl leading-tight font-sans">
+            {notStartedQuiz.title}
+          </h4>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-2.5 leading-relaxed">
+            This quiz has not started yet. It will open automatically on{' '}
+            <strong className="text-slate-700 dark:text-slate-200">
+              {formatSubmissionDate(notStartedQuiz.scheduled_start_at)}
+            </strong>.
+          </p>
+          {countdownText && (
+            <div className="mt-6 inline-flex flex-col items-center px-6 py-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200 dark:border-amber-900/40">
+              <span className="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-400">
+                Starts In
+              </span>
+              <span className="text-2xl font-black font-mono text-amber-700 dark:text-amber-300 mt-1 tabular-nums">
+                {countdownText}
+              </span>
+            </div>
+          )}
+          <div className="mt-6 flex items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => setRefreshTick((n) => n + 1)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs transition-colors"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Check Now
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate(backPath)}
+              className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 font-bold text-xs transition-colors"
+            >
+              Back to {backLabel}
+            </button>
+          </div>
         </div>
       </StudentLayout>
     );

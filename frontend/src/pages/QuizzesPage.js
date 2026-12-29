@@ -16,11 +16,13 @@ import {
   CheckCircle2,
   Sparkles,
   BookOpen,
-  Trophy
+  Trophy,
+  CalendarClock
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import SubscriptionPaywallModal from '../components/subscription/SubscriptionPaywallModal';
 import LiveClassBanner from '../components/dashboard/LiveClassBanner';
+import { formatSubmissionDate, parseUtcTimestamp, formatCountdown } from '../utils/dateHelper';
 import {
   ALL_SUBJECTS,
   ALLOWED_SUBJECT_KEYS,
@@ -49,6 +51,7 @@ const QuizzesPage = () => {
     return null;
   });
   const [paywallQuiz, setPaywallQuiz] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [activePlan, setActivePlan] = useState(() => localStorage.getItem('activePlan') || 'Free Trial');
   const [subscribedList, setSubscribedList] = useState(() => {
@@ -122,6 +125,22 @@ const QuizzesPage = () => {
   useEffect(() => {
     fetchQuizzes();
   }, [fetchQuizzes]);
+
+  const hasUpcomingScheduledQuiz = useMemo(
+    () =>
+      quizzes.some((q) => {
+        if (!q?.is_competitive || !q?.scheduled_start_at) return false;
+        const startDate = parseUtcTimestamp(q.scheduled_start_at);
+        return startDate && startDate.getTime() > nowMs;
+      }),
+    [quizzes, nowMs]
+  );
+
+  useEffect(() => {
+    if (!hasUpcomingScheduledQuiz) return;
+    const interval = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(interval);
+  }, [hasUpcomingScheduledQuiz]);
 
   const subjectStats = useMemo(() => {
     const stats = {};
@@ -633,12 +652,16 @@ const QuizzesPage = () => {
         >
           {filteredQuizzes.map((quiz) => {
             const locked = isQuizLocked(quiz);
+            const startDate = quiz.is_competitive && quiz.scheduled_start_at
+              ? parseUtcTimestamp(quiz.scheduled_start_at)
+              : null;
+            const isUpcoming = Boolean(startDate && startDate.getTime() > nowMs);
             return (
             <motion.div
               key={quiz.id}
               variants={cardVariants}
               whileHover={{ y: -6, boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05)' }}
-              className={`bg-white dark:bg-slate-900 rounded-3xl border shadow-saas p-6 transition-smooth flex flex-col justify-between h-[235px] group cursor-pointer ${
+              className={`bg-white dark:bg-slate-900 rounded-3xl border shadow-saas p-6 transition-smooth flex flex-col justify-between min-h-[235px] group cursor-pointer ${
                 locked
                   ? 'border-amber-200/80 dark:border-amber-900/50 hover:border-amber-400'
                   : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
@@ -685,6 +708,20 @@ const QuizzesPage = () => {
                   <p className="text-xs text-slate-400 dark:text-slate-500 font-semibold leading-normal line-clamp-2">
                     {quiz.description || "A standard diagnostic test evaluating conceptual knowledge of formulas and reasoning queries."}
                   </p>
+                  {startDate && (
+                    <div className={`inline-flex items-center gap-1.5 text-[10.5px] font-bold px-2.5 py-1 rounded-lg border mt-1 ${
+                      isUpcoming
+                        ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-400'
+                        : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/50 text-emerald-700 dark:text-emerald-400'
+                    }`}>
+                      <CalendarClock className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {isUpcoming
+                          ? `Starts ${formatSubmissionDate(startDate)} (${formatCountdown(startDate.getTime(), nowMs)})`
+                          : `Started ${formatSubmissionDate(startDate)}`}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -720,6 +757,15 @@ const QuizzesPage = () => {
                     className="py-2 px-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 group-hover:bg-emerald-600 group-hover:text-white text-emerald-600 dark:text-emerald-400 font-bold text-xs tracking-wide transition-smooth shrink-0"
                   >
                     View Results
+                  </a>
+                ) : isUpcoming ? (
+                  <a
+                    href={`/student/quiz/${quiz.id}`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 text-amber-700 dark:text-amber-400 font-bold text-xs tracking-wide transition-smooth shrink-0"
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    Starts Soon
                   </a>
                 ) : (
                   <a 

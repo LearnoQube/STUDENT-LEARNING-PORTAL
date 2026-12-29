@@ -17,13 +17,15 @@ import {
   Sparkles,
   Image as ImageIcon,
   Crop,
-  X
+  X,
+  CalendarClock
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomSelect from '../components/dashboard/CustomSelect';
 import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
 import RichQuizContent, { splitRichTextAndImage } from '../components/RichQuizContent';
 import DiagramCropModal from '../components/DiagramCropModal';
+import { formatSubmissionDate } from '../utils/dateHelper';
 import {
   renderFileToPageImages,
   hydrateExtractedVisualQuestions,
@@ -47,6 +49,7 @@ const QuizCreate = () => {
   const [quizClasses, setQuizClasses] = useState(['All Classes']);
   const [quizVisibility, setQuizVisibility] = useState('Premium Only');
   const [isCompetitive, setIsCompetitive] = useState(false);
+  const [scheduledStartAt, setScheduledStartAt] = useState('');
 
   // --- MANUAL ENTRY STATE ---
   const [manualQuestions, setManualQuestions] = useState([
@@ -237,6 +240,17 @@ const QuizCreate = () => {
       }
     }
 
+    // Validate optional competitive quiz start time
+    let scheduledStartIso = null;
+    if (isCompetitive && scheduledStartAt) {
+      const parsedStart = new Date(scheduledStartAt);
+      if (isNaN(parsedStart.getTime())) {
+        setErrorMessage('Please enter a valid start date and time for the competitive quiz.');
+        return;
+      }
+      scheduledStartIso = parsedStart.toISOString();
+    }
+
     setSaving(true);
     setErrorMessage('');
 
@@ -252,7 +266,8 @@ const QuizCreate = () => {
         class: formatClassSelection(quizClasses),
         status: 'Active',
         visibility: quizVisibility,
-        is_competitive: isCompetitive
+        is_competitive: isCompetitive,
+        scheduled_start_at: scheduledStartIso
       };
 
       const res = await quizAPI.createQuiz(quizData);
@@ -262,8 +277,12 @@ const QuizCreate = () => {
         triggerToast('Quiz assessment created and published successfully!');
       }
     } catch (err) {
-      console.warn('Backend API failed, simulating local quiz publish:', err);
-      triggerToast('Quiz saved locally (Simulated Database Publish)');
+      if (err?.response?.data?.error) {
+        setErrorMessage(err.response.data.error);
+      } else {
+        console.warn('Backend API failed, simulating local quiz publish:', err);
+        triggerToast('Quiz saved locally (Simulated Database Publish)');
+      }
     } finally {
       setSaving(false);
     }
@@ -558,6 +577,16 @@ const QuizCreate = () => {
   };
 
   const handlePublishGeneratedQuiz = async () => {
+    let scheduledStartIso = null;
+    if (isCompetitive && scheduledStartAt) {
+      const parsedStart = new Date(scheduledStartAt);
+      if (isNaN(parsedStart.getTime())) {
+        setErrorMessage('Please enter a valid start date and time for the competitive quiz.');
+        return;
+      }
+      scheduledStartIso = parsedStart.toISOString();
+    }
+
     setSaving(true);
     setErrorMessage('');
 
@@ -575,7 +604,8 @@ const QuizCreate = () => {
         class: formatClassSelection(quizClasses),
         status: 'Active',
         visibility: quizVisibility,
-        is_competitive: isCompetitive
+        is_competitive: isCompetitive,
+        scheduled_start_at: scheduledStartIso
       };
 
       const res = await quizAPI.createQuiz(quizData);
@@ -585,8 +615,12 @@ const QuizCreate = () => {
         triggerToast('AI generated quiz from file published successfully!');
       }
     } catch (err) {
-      console.warn('Backend API failed, simulating local generated quiz publish:', err);
-      triggerToast('AI Quiz saved locally (Simulated Database Publish)');
+      if (err?.response?.data?.error) {
+        setErrorMessage(err.response.data.error);
+      } else {
+        console.warn('Backend API failed, simulating local generated quiz publish:', err);
+        triggerToast('AI Quiz saved locally (Simulated Database Publish)');
+      }
     } finally {
       setSaving(false);
     }
@@ -799,7 +833,11 @@ const QuizCreate = () => {
                     type="checkbox"
                     id="competitive-checkbox"
                     checked={isCompetitive}
-                    onChange={(e) => setIsCompetitive(e.target.checked)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setIsCompetitive(checked);
+                      if (!checked) setScheduledStartAt('');
+                    }}
                     className="w-4 h-4 cursor-pointer accent-indigo-650"
                   />
                   <label htmlFor="competitive-checkbox" className="text-xs font-black text-slate-750 dark:text-slate-300 cursor-pointer select-none">
@@ -808,6 +846,59 @@ const QuizCreate = () => {
                 </div>
               </div>
             </div>
+
+            <AnimatePresence>
+              {isCompetitive && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0, marginTop: 0 }}
+                  animate={{ opacity: 1, height: 'auto', marginTop: 20 }}
+                  exit={{ opacity: 0, height: 0, marginTop: 0 }}
+                  className="overflow-hidden"
+                >
+                  <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 flex flex-col sm:flex-row sm:items-end gap-4 text-xs font-bold">
+                    <div className="space-y-1.5 flex-1 max-w-sm">
+                      <label
+                        htmlFor="competitive-start-datetime"
+                        className="text-[10px] text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5"
+                      >
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        Quiz Start Date &amp; Time (Optional)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="competitive-start-datetime"
+                          type="datetime-local"
+                          value={scheduledStartAt}
+                          onChange={(e) => setScheduledStartAt(e.target.value)}
+                          className="w-full p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                        />
+                        {scheduledStartAt && (
+                          <button
+                            type="button"
+                            onClick={() => setScheduledStartAt('')}
+                            className="px-3 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/40 text-[10px] font-black uppercase tracking-wider shrink-0 transition-colors"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <p className="text-[11px] font-semibold text-amber-800/90 dark:text-amber-300/90 leading-relaxed flex-1">
+                      {!scheduledStartAt ? (
+                        'Leave empty to allow students to start immediately after publishing.'
+                      ) : (() => {
+                        const parsed = new Date(scheduledStartAt);
+                        if (isNaN(parsed.getTime())) return 'Please pick a valid date and time.';
+                        if (parsed.getTime() <= Date.now()) {
+                          return `Selected time (${formatSubmissionDate(parsed)}) is in the past — students will be able to start immediately.`;
+                        }
+                        return `Students will see a countdown and can start on ${formatSubmissionDate(parsed)}.`;
+                      })()}
+                    </p>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 

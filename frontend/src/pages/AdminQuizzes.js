@@ -7,6 +7,7 @@ import { getApiUrl } from '../services/api';
 import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
 import RichQuizContent from '../components/RichQuizContent';
 import { renderFileToPageImages, hydrateExtractedVisualQuestions } from '../utils/pdfImageHelper';
+import { formatSubmissionDate } from '../utils/dateHelper';
 import '../styles/AdminQuizzes.css';
 
 const AdminQuizzes = () => {
@@ -1075,6 +1076,14 @@ const AdminQuizzes = () => {
                       <p><strong>Questions:</strong> {quiz.total_questions || 0}</p>
                       <p><strong>Passing Score:</strong> {quiz.passing_score}%</p>
                       <p><strong>Time Limit:</strong> {quiz.time_limit_minutes} minutes</p>
+                      {quiz.is_competitive && quiz.scheduled_start_at && (
+                        <p>
+                          <strong>Starts At:</strong>{' '}
+                          <span style={{ color: '#f59e0b', fontWeight: 700 }}>
+                            {formatSubmissionDate(quiz.scheduled_start_at)}
+                          </span>
+                        </p>
+                      )}
                       <p>
                         <strong>Solutions:</strong>{' '}
                         <span
@@ -1380,7 +1389,9 @@ const AdminQuizzes = () => {
                             )}
                           </h3>
                           <p style={{ margin: '4px 0 0 0', fontSize: '0.8rem', color: '#a0aec0' }}>
-                            {loadingQuestions ? 'Please wait...' : `Subject: ${viewingQuizQuestions?.subject || 'N/A'} • ${viewingQuizQuestions?.time_limit_minutes || 30} mins`}
+                            {loadingQuestions
+                              ? 'Please wait...'
+                              : `Subject: ${viewingQuizQuestions?.subject || 'N/A'} • ${viewingQuizQuestions?.time_limit_minutes || 30} mins${viewingQuizQuestions?.is_competitive && viewingQuizQuestions?.scheduled_start_at ? ` • Starts: ${formatSubmissionDate(viewingQuizQuestions.scheduled_start_at)}` : ''}`}
                           </p>
                         </div>
                       </div>
