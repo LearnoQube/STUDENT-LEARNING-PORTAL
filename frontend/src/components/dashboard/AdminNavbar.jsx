@@ -195,7 +195,7 @@ const AdminNavbar = ({ setIsMobileOpen, searchQuery, setSearchQuery }) => {
   const navColors = getAccentColors();
 
   return (
-    <header className="sticky top-0 z-[1000] shrink-0 flex flex-wrap items-center justify-between min-h-[80px] h-auto py-4 pl-6 md:pl-8 pr-6 md:pr-12 bg-white/70 dark:bg-slate-955/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-900 shadow-sm transition-all duration-300 gap-4 overflow-visible">
+    <header className="sticky top-0 z-[1000] shrink-0 flex flex-wrap items-center justify-between min-h-[80px] h-auto py-4 pl-3 sm:pl-6 md:pl-8 pr-3 sm:pr-6 md:pr-12 bg-white/70 dark:bg-slate-955/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-900 shadow-sm transition-all duration-300 gap-4 overflow-visible">
       
       {/* Search Input Container & Mobile Menu */}
       <div className="flex items-center gap-4">

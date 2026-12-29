@@ -1,5 +1,7 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
+  // Ensures Tailwind spacing/utility classes beat Bootstrap 5 CDN (!important) while keeping responsive breakpoints working
+  important: true,
   darkMode: 'class',
   content: [
     "./src/**/*.{js,jsx,ts,tsx}",

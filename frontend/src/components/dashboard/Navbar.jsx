@@ -133,7 +133,7 @@ const Navbar = ({ isCollapsed, setIsMobileOpen, searchQuery, setSearchQuery }) =
   };
 
   return (
-    <header className="sticky top-0 z-30 shrink-0 flex items-center justify-between h-20 px-6 bg-white/70 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-sm transition-all duration-300">
+    <header className="sticky top-0 z-30 shrink-0 flex items-center justify-between h-20 px-3 sm:px-6 bg-white/70 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-sm transition-all duration-300">
       {/* Search Bar & Mobile Toggle */}
       <div className="flex items-center gap-4">
         {/* Mobile Hamburger Button */}

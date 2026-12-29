@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import CustomSelect from '../components/dashboard/CustomSelect';
+import DateTimePicker from '../components/dashboard/DateTimePicker';
 import MultiClassSelect, { formatClassSelection } from '../components/dashboard/MultiClassSelect';
 import RichQuizContent, { splitRichTextAndImage } from '../components/RichQuizContent';
 import DiagramCropModal from '../components/DiagramCropModal';
@@ -703,18 +704,10 @@ const QuizCreate = () => {
         </div>
 
         {/* Welcome Header */}
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-black uppercase bg-indigo-500 text-white py-0.5 px-2.5 rounded-md shadow-sm tracking-wider">
-              {currentSubject} Exam Syllabus
-            </span>
-          </div>
-          <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-855 dark:text-white leading-none mt-1">
-            Create Exam Quiz
+        <div className="text-center">
+          <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-855 dark:text-white leading-none">
+            Create Quiz
           </h1>
-          <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 mt-1 max-w-2xl leading-relaxed">
-            Construct custom manual quiz assessments or upload question bank files to generate complete quizzes with AI.
-          </p>
         </div>
 
         {errorMessage && (
@@ -887,34 +880,23 @@ const QuizCreate = () => {
                   exit={{ opacity: 0, height: 0, marginTop: 0 }}
                   className="overflow-hidden"
                 >
-                  <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 space-y-4 text-xs font-bold">
+                  <div className="p-4 rounded-2xl border border-indigo-200/80 dark:border-indigo-900/50 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-4 text-xs font-bold">
                     <div className="flex flex-col lg:flex-row lg:items-end gap-4">
-                      <div className="space-y-1.5 flex-1 min-w-[240px]">
+                      <div className="space-y-1.5 flex-1 min-w-0">
                         <label
                           htmlFor="competitive-start-datetime"
-                          className="text-[10px] text-amber-700 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1.5"
+                          className="text-[10px] text-indigo-700 dark:text-indigo-400 uppercase tracking-wider flex items-center gap-1.5"
                         >
                           <CalendarClock className="w-3.5 h-3.5" />
                           Quiz Start Date &amp; Time (Optional)
                         </label>
-                        <div className="flex items-center gap-2">
-                          <input
-                            id="competitive-start-datetime"
-                            type="datetime-local"
-                            value={scheduledStartAt}
-                            onChange={(e) => setScheduledStartAt(e.target.value)}
-                            className="w-full p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-amber-500"
-                          />
-                          {scheduledStartAt && (
-                            <button
-                              type="button"
-                              onClick={() => setScheduledStartAt('')}
-                              className="px-3 py-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/40 text-[10px] font-black uppercase tracking-wider shrink-0 transition-colors"
-                            >
-                              Clear
-                            </button>
-                          )}
-                        </div>
+                        <DateTimePicker
+                          id="competitive-start-datetime"
+                          value={scheduledStartAt}
+                          onChange={setScheduledStartAt}
+                          placeholder="Select quiz start date & time"
+                          accent="indigo"
+                        />
                       </div>
 
                       {scheduledStartAt && (
@@ -922,7 +904,7 @@ const QuizCreate = () => {
                           <div className="space-y-1.5 w-full sm:w-40">
                             <label
                               htmlFor="competitive-slot-capacity"
-                              className="text-[10px] text-amber-700 dark:text-amber-400 uppercase tracking-wider block"
+                              className="text-[10px] text-indigo-700 dark:text-indigo-400 uppercase tracking-wider block"
                             >
                               Students / Slot
                             </label>
@@ -932,14 +914,14 @@ const QuizCreate = () => {
                               min="1"
                               value={slotCapacity}
                               onChange={(e) => setSlotCapacity(e.target.value)}
-                              className="w-full p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                              className="w-full p-2.5 rounded-xl border border-slate-205 dark:border-slate-855 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                             />
                           </div>
 
                           <div className="space-y-1.5 w-full sm:w-44">
                             <label
                               htmlFor="competitive-slot-gap"
-                              className="text-[10px] text-amber-700 dark:text-amber-400 uppercase tracking-wider block"
+                              className="text-[10px] text-indigo-700 dark:text-indigo-400 uppercase tracking-wider block"
                             >
                               Slot Gap (Mins)
                             </label>
@@ -949,14 +931,14 @@ const QuizCreate = () => {
                               min="0"
                               value={slotGapMinutes}
                               onChange={(e) => setSlotGapMinutes(e.target.value)}
-                              className="w-full p-2.5 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-amber-500"
+                              className="w-full p-2.5 rounded-xl border border-slate-205 dark:border-slate-855 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
                             />
                           </div>
                         </>
                       )}
                     </div>
 
-                    <div className="text-[11px] font-semibold text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
+                    <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 leading-relaxed">
                       {!scheduledStartAt ? (
                         'Leave empty to allow students to start immediately without registration.'
                       ) : (() => {

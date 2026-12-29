@@ -129,7 +129,7 @@ img, picture, video, iframe {
 /* Reduce global paddings on small screens */
 @media (max-width: 768px) {
   .main-content {
-    padding: 0 12px;
+    padding: 0;
   }
 }
 
@@ -157,7 +157,7 @@ img, picture, video, iframe {
    ========================================== */
 @media (max-width: 480px) {
   .main-content {
-    padding: 0 8px;
+    padding: 0;
   }
 
   /* 1. Global Overflow & Container Overrides

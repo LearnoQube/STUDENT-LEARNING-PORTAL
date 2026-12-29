@@ -4,13 +4,6 @@ import * as pdfjsLib from 'pdfjs-dist/build/pdf';
 import 'pdfjs-dist/build/pdf.worker.entry';
 import {
   X,
-  ZoomIn,
-  ZoomOut,
-  ChevronLeft,
-  ChevronRight,
-  Maximize2,
-  Minimize2,
-  Lock,
   AlertCircle,
   Loader2,
   FileText
@@ -19,7 +12,6 @@ import { materialAPI } from '../services/api';
 
 const DESKTOP_DEFAULT_SCALE = 1.15;
 const MAX_SCALE = 3.0;
-const ZOOM_STEP = 0.15;
 
 const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
@@ -194,7 +186,6 @@ const MaterialViewerModal = ({ material, onClose }) => {
   const [viewMode, setViewMode] = useState(null); // 'pdf' | 'image' | 'text' | 'iframe'
   const [pdfDoc, setPdfDoc] = useState(null);
   const [numPages, setNumPages] = useState(0);
-  const [currentPage, setCurrentPage] = useState(1);
   const [scale, setScale] = useState(DESKTOP_DEFAULT_SCALE);
   const [minScale, setMinScale] = useState(0.4);
   const [defaultPageSize, setDefaultPageSize] = useState({ width: 612, height: 792 });
@@ -203,11 +194,9 @@ const MaterialViewerModal = ({ material, onClose }) => {
   const [imageMime, setImageMime] = useState('image/png');
   const [textContent, setTextContent] = useState('');
   const [iframeUrl, setIframeUrl] = useState('');
-  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const scrollContainerRef = useRef(null);
   const pagesWrapperRef = useRef(null);
-  const modalRootRef = useRef(null);
   const scaleRef = useRef(scale);
   const minScaleRef = useRef(minScale);
   const basePageWidthRef = useRef(612);
@@ -243,16 +232,6 @@ const MaterialViewerModal = ({ material, onClose }) => {
     return clamp(floored, 0.25, MAX_SCALE);
   }, []);
 
-  const fitToScreenWidth = useCallback(() => {
-    const fit = computeFitScale(basePageWidthRef.current);
-    setMinScale(Math.max(0.25, Math.min(0.5, fit)));
-    setScale(fit);
-    setIsFitToWidth(true);
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollLeft = 0;
-    }
-  }, [computeFitScale]);
-
   // Block Ctrl+S / Ctrl+P / Esc shortcuts while modal is open
   useEffect(() => {
     if (!material) return;
@@ -283,7 +262,6 @@ const MaterialViewerModal = ({ material, onClose }) => {
       setViewMode(null);
       setPdfDoc(null);
       setNumPages(0);
-      setCurrentPage(1);
       setIsFitToWidth(false);
       setScale(DESKTOP_DEFAULT_SCALE);
       setMinScale(0.4);
@@ -624,148 +602,42 @@ const MaterialViewerModal = ({ material, onClose }) => {
     };
   }, [viewMode, computeFitScale]);
 
-  const scrollToPage = useCallback((pageNum) => {
-    const clamped = Math.max(1, Math.min(numPages, pageNum));
-    setCurrentPage(clamped);
-    const el = scrollContainerRef.current?.querySelector(`[data-page-number="${clamped}"]`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  }, [numPages]);
-
-  const toggleFullscreen = () => {
-    if (!document.fullscreenElement && modalRootRef.current?.requestFullscreen) {
-      modalRootRef.current.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
-    } else if (document.fullscreenElement && document.exitFullscreen) {
-      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
-    } else {
-      setIsFullscreen((prev) => !prev);
-    }
-  };
-
   if (!material) return null;
 
   return ReactDOM.createPortal(
     <div
-      ref={modalRootRef}
       className="fixed inset-0 z-[9999] flex flex-col bg-slate-950/90 backdrop-blur-md material-viewer-protected select-none"
       onContextMenu={(e) => e.preventDefault()}
     >
       <style>{`@media print { .material-viewer-protected { display: none !important; } }`}</style>
 
-      {/* Top Viewer Toolbar (NO download / print / external open options) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3 py-2 sm:px-4 md:px-6 sm:py-3 bg-slate-900 border-b border-slate-800 text-white shrink-0">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Top Viewer Toolbar */}
+      <div className="flex items-center justify-between gap-3 px-3 py-2.5 sm:px-4 md:px-6 sm:py-3 bg-slate-900 border-b border-slate-800 text-white shrink-0">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <div className="w-9 h-9 rounded-xl bg-indigo-500/20 border border-indigo-500/30 text-indigo-400 flex items-center justify-center shrink-0">
             <FileText className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm font-extrabold text-white truncate max-w-[220px] sm:max-w-md">
+            <h3 className="text-sm font-extrabold text-white truncate">
               {material.title}
             </h3>
-            <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400">
-              {material.subject && (
-                <span className="uppercase tracking-wider text-indigo-400">
-                  {material.subject === 'Social' ? 'Social Studies' : material.subject}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/20">
-                <Lock className="w-2.5 h-2.5" />
-                View Only
-              </span>
-            </div>
+            {material.subject && (
+              <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-400 truncate">
+                {material.subject === 'Social' ? 'Social Studies' : material.subject}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Controls */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {viewMode === 'pdf' && numPages > 0 && (
-            <div className="hidden sm:flex items-center gap-1 bg-slate-800 rounded-xl px-2 py-1 border border-slate-700">
-              <button
-                type="button"
-                onClick={() => scrollToPage(currentPage - 1)}
-                disabled={currentPage <= 1}
-                className="p-1 rounded-lg hover:bg-slate-700 disabled:opacity-30 transition-colors"
-                title="Previous Page"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <span className="text-xs font-bold px-2 tabular-nums">
-                {currentPage} / {numPages}
-              </span>
-              <button
-                type="button"
-                onClick={() => scrollToPage(currentPage + 1)}
-                disabled={currentPage >= numPages}
-                className="p-1 rounded-lg hover:bg-slate-700 disabled:opacity-30 transition-colors"
-                title="Next Page"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          {(viewMode === 'pdf' || viewMode === 'image') && (
-            <div className="flex items-center gap-1 bg-slate-800 rounded-xl px-2 py-1 border border-slate-700">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFitToWidth(false);
-                  setScale((s) => Math.max(minScale, Number((s - ZOOM_STEP).toFixed(2))));
-                }}
-                disabled={scale <= minScale}
-                className="p-1 rounded-lg hover:bg-slate-700 disabled:opacity-30 transition-colors"
-                title="Zoom Out"
-              >
-                <ZoomOut className="w-4 h-4" />
-              </button>
-              {viewMode === 'pdf' ? (
-                <button
-                  type="button"
-                  onClick={fitToScreenWidth}
-                  className="text-xs font-bold px-1.5 w-12 text-center tabular-nums rounded-md hover:bg-slate-700 hover:text-indigo-300 transition-colors"
-                  title="Fit to Screen Width"
-                >
-                  {Math.round(scale * 100)}%
-                </button>
-              ) : (
-                <span className="text-xs font-bold px-1.5 w-12 text-center tabular-nums">
-                  {Math.round(scale * 100)}%
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsFitToWidth(false);
-                  setScale((s) => Math.min(MAX_SCALE, Number((s + ZOOM_STEP).toFixed(2))));
-                }}
-                disabled={scale >= MAX_SCALE}
-                className="p-1 rounded-lg hover:bg-slate-700 disabled:opacity-30 transition-colors"
-                title="Zoom In"
-              >
-                <ZoomIn className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition-colors"
-            title="Toggle Fullscreen"
-          >
-            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors"
-          >
-            <X className="w-4 h-4" />
-            <span className="hidden sm:inline">Close</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          title="Close"
+          className="p-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white transition-colors shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
       </div>
 
       {/* Document Viewport */}
@@ -805,7 +677,6 @@ const MaterialViewerModal = ({ material, onClose }) => {
                 pageNumber={idx + 1}
                 scale={scale}
                 defaultPageSize={defaultPageSize}
-                onVisible={setCurrentPage}
               />
             ))}
           </div>

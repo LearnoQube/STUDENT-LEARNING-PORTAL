@@ -126,18 +126,10 @@ const VideoUpload = () => {
         </div>
 
         {/* Welcome Header */}
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-black uppercase bg-indigo-500 text-white py-0.5 px-2.5 rounded-md shadow-sm tracking-wider">
-              {currentSubject} Syllabus
-            </span>
-          </div>
-          <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-850 dark:text-white leading-none mt-1">
+        <div className="text-center">
+          <h1 className="text-2xl md:text-3xl font-black tracking-tight text-slate-850 dark:text-white leading-none">
             Upload Video Lecture
           </h1>
-          <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 mt-1 max-w-2xl leading-relaxed">
-            Configure a premium LMS-style video lecture under standard curriculum categories.
-          </p>
         </div>
 
         {errorMessage && (

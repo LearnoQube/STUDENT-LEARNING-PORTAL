@@ -352,24 +352,21 @@ const QuizzesPage = () => {
                 <h1 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight leading-tight">
                   Test Your Knowledge
                 </h1>
-                <p className="text-sm text-indigo-100 font-medium leading-relaxed">
-                  Pick any subject card to take auto-graded chapter tests, track your accuracy, and boost your score.
-                </p>
               </div>
 
-              <div className="flex flex-wrap md:flex-col lg:flex-row items-start md:items-end lg:items-center gap-2.5 shrink-0">
-                <div className="px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-[96px]">
+              <div className="flex flex-nowrap items-center gap-2 sm:gap-2.5 w-full md:w-auto shrink-0">
+                <div className="flex-1 md:flex-none px-2.5 sm:px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-0 sm:min-w-[96px]">
                   <div className="text-xl font-black leading-none">{ALL_SUBJECTS.length}</div>
                   <div className="text-[11px] font-semibold text-indigo-100 mt-1">Subjects</div>
                 </div>
-                <div className="px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-[96px]">
+                <div className="flex-1 md:flex-none px-2.5 sm:px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-0 sm:min-w-[96px]">
                   <div className="text-xl font-black leading-none">
                     {loading ? '—' : totalCatalogQuizzes}
                   </div>
                   <div className="text-[11px] font-semibold text-indigo-100 mt-1">Tests</div>
                 </div>
                 {!loading && totalCompletedQuizzes > 0 && (
-                  <div className="px-4 py-2.5 rounded-2xl bg-emerald-500/90 backdrop-blur-md border border-emerald-300/40 text-center min-w-[96px] shadow-md">
+                  <div className="flex-1 md:flex-none px-2.5 sm:px-4 py-2.5 rounded-2xl bg-emerald-500/90 backdrop-blur-md border border-emerald-300/40 text-center min-w-0 sm:min-w-[96px] shadow-md">
                     <div className="text-xl font-black leading-none">{totalCompletedQuizzes}</div>
                     <div className="text-[11px] font-semibold text-emerald-50 mt-1">Done</div>
                   </div>
@@ -602,10 +599,10 @@ const QuizzesPage = () => {
               <LiveClassBanner subject={selectedSubject} />
 
               {/* Slim Duration Filter Bar */}
-              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80 overflow-x-auto max-w-full">
+              <div className="flex w-full items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
                 <button
                   onClick={() => handleStatusChange('all')}
-                  className={`py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                  className={`flex-1 py-1.5 px-3.5 rounded-lg text-xs font-bold text-center transition-all whitespace-nowrap ${
                     selectedFilter === 'all' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
@@ -613,19 +610,11 @@ const QuizzesPage = () => {
                 </button>
                 <button
                   onClick={() => handleStatusChange('short')}
-                  className={`py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+                  className={`flex-1 py-1.5 px-3.5 rounded-lg text-xs font-bold text-center transition-all whitespace-nowrap ${
                     selectedFilter === 'short' ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500 hover:text-indigo-600'
                   }`}
                 >
                   ⚡ Quick (&le;15 min)
-                </button>
-                <button
-                  onClick={() => handleStatusChange('long')}
-                  className={`py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                    selectedFilter === 'long' ? 'bg-white text-rose-600 shadow-sm' : 'text-slate-500 hover:text-rose-600'
-                  }`}
-                >
-                  📖 Comprehensive
                 </button>
               </div>
             </>

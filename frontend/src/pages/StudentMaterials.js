@@ -254,24 +254,21 @@ const StudentMaterials = () => {
                 <h1 className="text-2xl sm:text-3xl md:text-4xl font-black tracking-tight leading-tight">
                   Study Materials &amp; Notes
                 </h1>
-                <p className="text-sm text-indigo-100 font-medium leading-relaxed">
-                  Pick any subject card to explore chapter PDFs, class notes, textbooks, and reference guides.
-                </p>
               </div>
 
-              <div className="flex flex-wrap md:flex-col lg:flex-row items-start md:items-end lg:items-center gap-2.5 shrink-0">
-                <div className="px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-[96px]">
+              <div className="flex flex-nowrap items-center gap-2 sm:gap-2.5 w-full md:w-auto shrink-0">
+                <div className="flex-1 md:flex-none px-2.5 sm:px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-0 sm:min-w-[96px]">
                   <div className="text-xl font-black leading-none">{ALL_SUBJECTS.length}</div>
                   <div className="text-[11px] font-semibold text-indigo-100 mt-1">Subjects</div>
                 </div>
-                <div className="px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-[96px]">
+                <div className="flex-1 md:flex-none px-2.5 sm:px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-0 sm:min-w-[96px]">
                   <div className="text-xl font-black leading-none">
                     {loading ? '—' : totalCatalogMaterials}
                   </div>
                   <div className="text-[11px] font-semibold text-indigo-100 mt-1">Materials</div>
                 </div>
                 {!loading && totalCatalogPdfs > 0 && (
-                  <div className="px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-[96px]">
+                  <div className="flex-1 md:flex-none px-2.5 sm:px-4 py-2.5 rounded-2xl bg-white/15 backdrop-blur-md border border-white/20 text-center min-w-0 sm:min-w-[96px]">
                     <div className="text-xl font-black leading-none">{totalCatalogPdfs}</div>
                     <div className="text-[11px] font-semibold text-indigo-100 mt-1">PDFs</div>
                   </div>
@@ -436,10 +433,10 @@ const StudentMaterials = () => {
           <LiveClassBanner subject={selectedSubject} />
 
           {/* Slim File Type Filter Bar */}
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80 overflow-x-auto max-w-full">
+          <div className="flex w-full items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/80">
             <button
               onClick={() => handleTypeChange('all')}
-              className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                 selectedFilter === 'all' 
                   ? 'bg-white text-slate-900 shadow-sm' 
                   : 'text-slate-500 hover:text-slate-800'
@@ -450,7 +447,7 @@ const StudentMaterials = () => {
             </button>
             <button
               onClick={() => handleTypeChange('pdf')}
-              className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                 selectedFilter === 'pdf' 
                   ? 'bg-white text-indigo-600 shadow-sm' 
                   : 'text-slate-500 hover:text-indigo-600'
@@ -461,7 +458,7 @@ const StudentMaterials = () => {
             </button>
             <button
               onClick={() => handleTypeChange('doc')}
-              className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                 selectedFilter === 'doc' 
                   ? 'bg-white text-indigo-600 shadow-sm' 
                   : 'text-slate-500 hover:text-indigo-600'
@@ -469,17 +466,6 @@ const StudentMaterials = () => {
             >
               <BookOpen className="w-3.5 h-3.5" />
               Docs
-            </button>
-            <button
-              onClick={() => handleTypeChange('txt')}
-              className={`flex items-center gap-1.5 py-1.5 px-3.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
-                selectedFilter === 'txt' 
-                  ? 'bg-white text-indigo-600 shadow-sm' 
-                  : 'text-slate-500 hover:text-indigo-600'
-              }`}
-            >
-              <FileCode className="w-3.5 h-3.5" />
-              Text/Code
             </button>
           </div>
 
@@ -536,7 +522,7 @@ const StudentMaterials = () => {
                 variants={cardVariants}
                 whileHover={{ y: -6, boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.05)' }}
                 onClick={() => handleOpenMaterial(material)}
-                className={`bg-white dark:bg-slate-900 rounded-3xl border shadow-saas p-6 pb-7 transition-smooth flex flex-col justify-between h-[230px] group cursor-pointer relative overflow-hidden ${
+                className={`bg-white dark:bg-slate-900 rounded-3xl border shadow-saas p-5 transition-smooth flex flex-col justify-between gap-4 group cursor-pointer relative overflow-hidden ${
                   locked
                     ? 'border-amber-200/80 dark:border-amber-900/50 hover:border-amber-400'
                     : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
@@ -584,14 +570,16 @@ const StudentMaterials = () => {
                     <h3 className="font-extrabold text-slate-800 dark:text-white text-sm leading-snug line-clamp-1 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-smooth font-sans">
                       {material.title}
                     </h3>
-                    <p className="text-xs text-slate-400 dark:text-slate-500 font-semibold leading-normal line-clamp-2">
-                      {material.description || "In-depth chapter notes, solutions, explanations, and workbook exercises compiled by teachers."}
-                    </p>
+                    {material.description && (
+                      <p className="text-xs text-slate-400 dark:text-slate-500 font-semibold leading-normal line-clamp-2">
+                        {material.description}
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 {/* Footer view / unlock button (no download option) */}
-                <div className="pt-3 border-t border-slate-50 dark:border-slate-800 mt-2 shrink-0">
+                <div className="pt-3 border-t border-slate-50 dark:border-slate-800 shrink-0">
                   <button
                     type="button"
                     onClick={(e) => {

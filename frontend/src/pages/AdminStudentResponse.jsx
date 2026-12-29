@@ -138,7 +138,7 @@ const AdminStudentResponse = () => {
 
   return (
     <AdminLayout>
-      <div className="w-full space-y-6 pb-8">
+      <div className="w-full space-y-4 sm:space-y-6 pb-8">
         {/* Top Back Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
@@ -152,43 +152,58 @@ const AdminStudentResponse = () => {
         </div>
 
         {/* Full-Width Header Card */}
-        <div className="relative overflow-hidden rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 sm:p-7 shadow-saas">
+        <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 !p-4 sm:!p-6 shadow-saas">
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-500 via-indigo-500 to-purple-500" />
 
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div className="flex items-start gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/40 flex items-center justify-center shrink-0">
-                <ClipboardList className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-              </div>
-
-              <div className="space-y-1.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-400 uppercase tracking-widest">
-                  <span>Admin Hub</span>
-                  <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
-                  <button
-                    type="button"
-                    onClick={() => navigate(quizzesPath)}
-                    className="hover:text-indigo-500 transition-colors cursor-pointer"
-                  >
-                    {currentSubject || 'Subject'}
-                  </button>
-                  <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
-                  <button
-                    type="button"
-                    onClick={goBackToPerformance}
-                    className="hover:text-indigo-500 transition-colors cursor-pointer"
-                  >
-                    Performance
-                  </button>
-                  <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
-                  <span className="text-slate-600 dark:text-slate-300">Response</span>
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between !gap-3 lg:!gap-4">
+            <div className="space-y-2 min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl sm:rounded-2xl bg-indigo-50 dark:bg-indigo-950/30 border border-indigo-200 dark:border-indigo-900/40 flex items-center justify-center shrink-0">
+                    <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600 dark:text-indigo-400" />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10px] sm:text-[11px] font-bold text-slate-400 uppercase tracking-widest min-w-0">
+                    <span>Admin Hub</span>
+                    <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
+                    <button
+                      type="button"
+                      onClick={() => navigate(quizzesPath)}
+                      className="hover:text-indigo-500 transition-colors cursor-pointer"
+                    >
+                      {currentSubject || 'Subject'}
+                    </button>
+                    <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
+                    <button
+                      type="button"
+                      onClick={goBackToPerformance}
+                      className="hover:text-indigo-500 transition-colors cursor-pointer"
+                    >
+                      Performance
+                    </button>
+                    <ChevronRight className="w-3 h-3 text-slate-300 shrink-0" />
+                    <span className="text-slate-600 dark:text-slate-300">Response</span>
+                  </div>
                 </div>
 
-                <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight break-words">
+                {attempt && (
+                  <span
+                    className={`lg:hidden shrink-0 inline-block px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${
+                      isPassed
+                        ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/40'
+                        : 'bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/40'
+                    }`}
+                  >
+                    {isPassed ? 'Passed' : 'Failed'}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1 min-w-0 lg:pl-[58px]">
+                <h1 className="text-lg sm:text-2xl md:text-3xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight leading-snug break-words">
                   Student Response: {attempt ? studentName : 'Loading...'}
                 </h1>
 
-                <p className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide break-words">
+                <p className="text-[11px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wide break-words">
                   Quiz: {quiz?.title || location.state?.quizTitle || 'Loading quiz...'}
                   {attempt
                     ? ` • Score: ${attempt.marks_obtained} / ${attempt.total_marks} (${Math.round(
@@ -201,7 +216,7 @@ const AdminStudentResponse = () => {
 
             {attempt && (
               <span
-                className={`self-start lg:self-center shrink-0 inline-block px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider border ${
+                className={`hidden lg:inline-block shrink-0 px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider border ${
                   isPassed
                     ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-400 border-emerald-200 dark:border-emerald-900/40'
                     : 'bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400 border-rose-200 dark:border-rose-900/40'
@@ -250,74 +265,102 @@ const AdminStudentResponse = () => {
           </div>
         ) : (
           <>
-            {/* Attempt Summary Stats Card */}
-            <div className="p-5 sm:p-6 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              <div className="min-w-0">
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">
-                  Student Email
-                </span>
-                <span className="text-sm font-bold text-slate-800 dark:text-slate-100 block mt-1 break-all">
-                  {studentEmail}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">
-                  Submitted At
-                </span>
-                <span className="text-sm font-bold text-slate-800 dark:text-slate-100 block mt-1 font-mono">
-                  {formatSubmissionDate(attempt.submitted_at)}
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">
-                  Marks Obtained
-                </span>
-                <span className="text-sm font-bold text-slate-800 dark:text-slate-100 block mt-1 font-mono">
-                  {attempt.marks_obtained} / {attempt.total_marks} Marks ({Math.round(attempt.percentage)}%)
-                </span>
-              </div>
-              <div>
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">
-                  Breakdown
-                </span>
-                <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11px] font-bold">
-                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {counts.correct}
+            {/* Attempt Summary Stats Card (with integrated interactive Breakdown filters) */}
+            <div className="!p-4 sm:!p-6 bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 sm:space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 !gap-3 sm:!gap-5">
+                <div className="min-w-0">
+                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">
+                    Student Email
                   </span>
-                  <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
-                    <XCircle className="w-3.5 h-3.5" />
-                    {counts.incorrect}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-slate-500">
-                    <MinusCircle className="w-3.5 h-3.5" />
-                    {counts.unanswered}
+                  <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 block mt-1 break-all">
+                    {studentEmail}
                   </span>
                 </div>
+                <div className="grid grid-cols-2 sm:contents !gap-3 pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800">
+                  <div>
+                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">
+                      Submitted At
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 block mt-1 leading-snug">
+                      {formatSubmissionDate(attempt.submitted_at)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">
+                      Marks Obtained
+                    </span>
+                    <span className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-100 block mt-1 font-mono">
+                      {attempt.marks_obtained} / {attempt.total_marks} ({Math.round(attempt.percentage)}%)
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
 
-            {/* Filter Pills */}
-            <div className="flex flex-wrap items-center gap-2">
-              {[
-                { id: 'all', label: `All Questions (${counts.all})` },
-                { id: 'correct', label: `Correct (${counts.correct})` },
-                { id: 'incorrect', label: `Incorrect (${counts.incorrect})` },
-                { id: 'unanswered', label: `Unanswered (${counts.unanswered})` }
-              ].map((pill) => (
-                <button
-                  key={pill.id}
-                  type="button"
-                  onClick={() => setQuestionFilter(pill.id)}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                    questionFilter === pill.id
-                      ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm'
-                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  {pill.label}
-                </button>
-              ))}
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest shrink-0">
+                  Breakdown
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    {
+                      id: 'all',
+                      label: 'All',
+                      count: counts.all,
+                      icon: null,
+                      activeClass: 'bg-indigo-600 border-indigo-600 text-white shadow-sm',
+                      inactiveClass:
+                        'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    },
+                    {
+                      id: 'correct',
+                      label: 'Correct',
+                      count: counts.correct,
+                      icon: CheckCircle2,
+                      activeClass: 'bg-emerald-600 border-emerald-600 text-white shadow-sm',
+                      inactiveClass:
+                        'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100/70 dark:hover:bg-emerald-950/40'
+                    },
+                    {
+                      id: 'incorrect',
+                      label: 'Incorrect',
+                      count: counts.incorrect,
+                      icon: XCircle,
+                      activeClass: 'bg-rose-600 border-rose-600 text-white shadow-sm',
+                      inactiveClass:
+                        'bg-rose-50/70 dark:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 text-rose-700 dark:text-rose-400 hover:bg-rose-100/70 dark:hover:bg-rose-950/40'
+                    },
+                    {
+                      id: 'unanswered',
+                      label: 'Unanswered',
+                      count: counts.unanswered,
+                      icon: MinusCircle,
+                      activeClass: 'bg-slate-700 border-slate-700 text-white shadow-sm',
+                      inactiveClass:
+                        'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                    }
+                  ].map((pill) => {
+                    const Icon = pill.icon;
+                    const isActive = questionFilter === pill.id;
+                    return (
+                      <button
+                        key={pill.id}
+                        type="button"
+                        onClick={() => setQuestionFilter(pill.id)}
+                        title={`${pill.label} (${pill.count})`}
+                        aria-label={`${pill.label} (${pill.count})`}
+                        aria-pressed={isActive}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
+                          isActive ? pill.activeClass : pill.inactiveClass
+                        }`}
+                      >
+                        {Icon && <Icon className="w-3.5 h-3.5 shrink-0" />}
+                        <span className={Icon ? 'hidden sm:inline' : ''}>{pill.label}</span>
+                        <span className="font-mono">{pill.count}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* Question-by-Question Review */}
@@ -331,7 +374,7 @@ const AdminStudentResponse = () => {
                   ({ q, idx, response, isGradedCorrect, marksAwarded, selectedOptionIds }) => (
                     <div
                       key={q.id || idx}
-                      className={`p-5 sm:p-6 rounded-3xl border bg-white dark:bg-slate-900 shadow-sm transition-all ${
+                      className={`!p-4 sm:!p-6 rounded-2xl sm:rounded-3xl border bg-white dark:bg-slate-900 shadow-sm transition-all ${
                         response
                           ? isGradedCorrect
                             ? 'border-emerald-200 dark:border-emerald-900/50'
@@ -367,7 +410,7 @@ const AdminStudentResponse = () => {
                         </div>
                       </div>
 
-                      <div className="text-slate-800 dark:text-slate-100 font-bold text-sm leading-relaxed mt-4 mb-5 select-text">
+                      <div className="text-slate-800 dark:text-slate-100 font-bold text-sm leading-relaxed mt-3 !mb-3.5 sm:mt-4 sm:!mb-5 select-text">
                         <RichQuizContent content={q.question_text} />
                       </div>
 
@@ -463,7 +506,7 @@ const AdminStudentResponse = () => {
                       )}
 
                       {q.explanation && (
-                        <div className="mt-4 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60 text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium leading-relaxed select-text">
+                        <div className="mt-3 sm:mt-4 !p-3.5 sm:!p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/70 dark:border-slate-700/60 text-xs sm:text-sm text-slate-600 dark:text-slate-300 font-medium leading-relaxed select-text">
                           <strong className="block mb-1 text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
                             Explanation
                           </strong>
@@ -477,7 +520,7 @@ const AdminStudentResponse = () => {
             )}
 
             {/* Bottom Back Action */}
-            <div className="flex justify-end pt-2">
+            <div className="flex justify-center pt-2">
               <button
                 type="button"
                 onClick={goBackToPerformance}
