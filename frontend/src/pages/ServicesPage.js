@@ -325,7 +325,7 @@ function ServicesPage() {
                   Unlock Full Academic Support
                 </h4>
                 <p style={{ color: '#ebecff', fontSize: '18px', marginBottom: '35px' }}>
-                  Register a free account now to access all interactive worksheets and track your course score on the Leaderboard.
+                  Register a free account now to access all interactive worksheets, auto-graded quizzes, and individual quiz rankings.
                 </p>
                 <Link 
                   to="/register" 

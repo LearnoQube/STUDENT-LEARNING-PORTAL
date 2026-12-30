@@ -1,7 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useDialog } from '../context/DialogContext';
-import { analyticsAPI, userAPI } from '../services/api';
+import { analyticsAPI } from '../services/api';
 import AdminLayout from '../layouts/AdminLayout';
 import CustomSelect from '../components/dashboard/CustomSelect';
 import { 
@@ -14,13 +13,10 @@ import {
   ChevronLeft, 
   ChevronRight, 
   RefreshCw,
-  Pencil,
-  Trash2,
-  X,
   FileSpreadsheet,
   FileText
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { 
   BarChart, 
   Bar, 
@@ -104,7 +100,6 @@ const MOBILE_SUBJECT_LABELS = {
 
 const AdminDashboard = () => {
   const navigate = useNavigate();
-  const { showAlert, showConfirm } = useDialog();
   // Core filter states (Dashboard table remains static from sidebar subject clicks)
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -135,17 +130,8 @@ const AdminDashboard = () => {
   // Analytics API data loading
   const [data, setData] = useState(defaultDummyData);
   const [loading, setLoading] = useState(true);
-  // eslint-disable-next-line no-unused-vars
   const [isRealBackend, setIsRealBackend] = useState(false);
   const [refreshCounter, setRefreshCounter] = useState(0);
-
-  // Edit Modal State
-  const [editingStudent, setEditingStudent] = useState(null);
-  const [editName, setEditName] = useState('');
-  const [editEmail, setEditEmail] = useState('');
-  const [editPlan, setEditPlan] = useState('');
-  const [editStatus, setEditStatus] = useState('');
-  const [editSubjects, setEditSubjects] = useState([]);
 
   // Sorted and formatted subscription analytics data for Recharts BarChart
   const sortedAnalyticsData = React.useMemo(() => {
@@ -213,105 +199,15 @@ const AdminDashboard = () => {
     setCurrentPage(1);
   };
 
-  // Delete Action Handler
-  const handleDeleteStudent = async (studentId, studentName) => {
-    const confirmed = await showConfirm({
-      title: 'Remove Student?',
-      message: `Are you sure you want to remove student "${studentName}"? This action cannot be undone.`,
-      confirmText: 'Yes, Remove',
-      cancelText: 'Cancel',
-      variant: 'danger'
+  // Navigate to full-page Student Details view
+  const handleViewStudent = (student) => {
+    navigate(`/admin/students/${student.id}`, {
+      state: {
+        student,
+        backTo: '/admin/dashboard',
+        isRealBackend
+      }
     });
-    if (confirmed) {
-      if (isRealBackend) {
-        try {
-          await userAPI.deleteUser(studentId);
-          setData(prev => ({
-            ...prev,
-            students: prev.students.filter(s => s.id !== studentId),
-            summary: {
-              ...prev.summary,
-              totalStudents: Math.max(0, prev.summary.totalStudents - 1)
-            }
-          }));
-          showAlert(`Student "${studentName}" has been successfully removed.`, 'success');
-        } catch (error) {
-          console.error('Failed to delete student:', error);
-          showAlert(error.response?.data?.error || 'Failed to remove student. Please try again.', 'error');
-        }
-      } else {
-        // Fallback for mock/offline data
-        setData(prev => ({
-          ...prev,
-          students: prev.students.filter(s => s.id !== studentId),
-          summary: {
-            ...prev.summary,
-            totalStudents: Math.max(0, prev.summary.totalStudents - 1)
-          }
-        }));
-        showAlert(`Student "${studentName}" has been successfully removed (mock state only).`, 'success');
-      }
-    }
-  };
-
-  // Edit Action Trigger
-  const handleEditClick = (student) => {
-    setEditingStudent(student);
-    setEditName(student.name);
-    setEditEmail(student.email);
-    setEditPlan(student.plan);
-    setEditStatus(student.status);
-    setEditSubjects(student.subjects || []);
-  };
-
-  // Save Student Edits
-  const handleSaveStudent = async (e) => {
-    e.preventDefault();
-    if (!editName.trim() || !editEmail.trim()) {
-      showAlert('Please fill in name and email addresses.', 'warning');
-      return;
-    }
-
-    try {
-      if (isRealBackend) {
-        const response = await userAPI.updateUserSubscription(editingStudent.id, {
-          name: editName,
-          email: editEmail,
-          plan: editPlan,
-          status: editStatus,
-          subjects: editSubjects
-        });
-        
-        if (response.data) {
-          triggerRefresh();
-          showAlert('Student and subscription details updated successfully!', 'success');
-        }
-      } else {
-        // Fallback for mock/offline data
-        setData(prev => ({
-          ...prev,
-          students: prev.students.map(s => {
-            if (s.id === editingStudent.id) {
-              return {
-                ...s,
-                name: editName,
-                email: editEmail,
-                plan: editPlan,
-                status: editStatus,
-                subjects: editSubjects,
-                expiryDate: editPlan === 'Premium Plan' ? '12/24/2026' : null
-              };
-            }
-            return s;
-          })
-        }));
-        showAlert('Student details saved successfully (mock state only).', 'success');
-      }
-      setEditingStudent(null);
-    } catch (error) {
-      console.error('Failed to update student subscription details:', error);
-      showAlert(error.response?.data?.error || 'Failed to update student subscription. Please try again.', 'error');
-    }
   };
 
   // Sorting implementation
@@ -1012,19 +908,6 @@ const AdminDashboard = () => {
                     </div>
                   </th>
                   <th className="py-4 px-6 font-extrabold">Email Address</th>
-                  <th className="py-4 px-6 font-extrabold">Subjects Selected</th>
-                  <th className="py-4 px-6 font-extrabold">Subscription Plan</th>
-                  <th 
-                    onClick={() => handleSort('expiryDate')}
-                    className="py-4 px-6 font-extrabold cursor-pointer hover:text-slate-850 dark:hover:text-white transition-colors duration-150 group"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      Expiry Date
-                      <ArrowUpDown className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 transition-opacity duration-150" />
-                    </div>
-                  </th>
-                  <th className="py-4 px-6 font-extrabold">Status</th>
-                  <th className="py-4 px-6 font-extrabold text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-900 text-slate-650 dark:text-slate-350 bg-white dark:bg-[#0f172a]/95">
@@ -1032,7 +915,17 @@ const AdminDashboard = () => {
                   paginatedStudents.map((student) => (
                     <tr 
                       key={student.id}
-                      className="hover:bg-slate-50/50 dark:hover:bg-slate-900/35 transition-all duration-150"
+                      onClick={() => handleViewStudent(student)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleViewStudent(student);
+                        }
+                      }}
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`View details for ${student.name}`}
+                      className="cursor-pointer hover:bg-indigo-50/40 dark:hover:bg-slate-900/50 focus:outline-none focus:bg-indigo-50/60 dark:focus:bg-slate-900/60 transition-all duration-150 group"
                     >
                       {/* Name with initials bubble */}
                       <td className="py-3.5 px-6 font-bold text-slate-850 dark:text-slate-200">
@@ -1040,76 +933,22 @@ const AdminDashboard = () => {
                           <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-slate-900 border border-indigo-100 dark:border-indigo-950/40 flex items-center justify-center font-bold text-xs text-indigo-650 dark:text-indigo-400 shadow-sm shrink-0">
                             {student.name.split(' ').map(n=>n[0]).join('').substring(0,2).toUpperCase()}
                           </div>
-                          <span>{student.name}</span>
+                          <span className="group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">{student.name}</span>
                         </div>
                       </td>
                       
                       {/* Email address */}
-                      <td className="py-3.5 px-6 text-slate-500 dark:text-slate-400 font-medium">{student.email}</td>
-                      
-                      {/* Subscribed Subjects list */}
-                      <td className="py-3.5 px-6">
-                        <div className="flex flex-wrap gap-1 max-w-[200px]">
-                          {sortSubjects(student.subjects).map((sub) => (
-                            <span 
-                              key={sub} 
-                              className="px-2 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-slate-100 dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800 text-slate-500 dark:text-slate-400"
-                            >
-                              {sub}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-
-                      {/* Subscription Plan type */}
-                      <td className="py-3.5 px-6 font-semibold">
-                        <span className={`inline-flex items-center gap-1 ${student.plan === 'Premium Plan' ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-500'}`}>
-                          {student.plan === 'Premium Plan' && <Crown className="w-3.5 h-3.5 shrink-0 text-amber-500" />}
-                          {student.plan}
-                        </span>
-                      </td>
-
-                      {/* Expiry Date */}
-                      <td className="py-3.5 px-6 text-slate-500 dark:text-slate-455 font-mono">{student.expiryDate || 'N/A'}</td>
-
-                      {/* Status badge pill */}
-                      <td className="py-3.5 px-6">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-center w-20
-                          ${student.status === 'Active' 
-                            ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-450 border border-emerald-100 dark:border-emerald-900/30' 
-                            : student.status === 'Free Trial'
-                            ? 'bg-amber-50 dark:bg-amber-955/20 text-amber-600 dark:text-amber-450 border border-amber-100 dark:border-amber-900/30'
-                            : 'bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-450 border border-rose-100 dark:border-rose-900/30'
-                          }`}
-                        >
-                          {student.status}
-                        </span>
-                      </td>
-
-                      {/* Action Column with icons */}
-                      <td className="py-3.5 px-6 text-center">
-                        <div className="flex items-center justify-center gap-2">
-                          <button 
-                            onClick={() => handleEditClick(student)}
-                            title="Edit Record"
-                            className="p-1.5 rounded-md hover:bg-indigo-50 dark:hover:bg-indigo-950/30 text-slate-500 hover:text-indigo-600 transition-colors duration-150"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
-                          <button 
-                            onClick={() => handleDeleteStudent(student.id, student.name)}
-                            title="Delete Record"
-                            className="p-1.5 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/20 text-slate-500 hover:text-rose-650 transition-colors duration-150"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                      <td className="py-3.5 px-6 text-slate-500 dark:text-slate-400 font-medium">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="break-all sm:break-normal">{student.email}</span>
+                          <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-indigo-500 group-hover:translate-x-0.5 transition-all shrink-0" />
                         </div>
                       </td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan="7" className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10">
+                    <td colSpan="2" className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10">
                       <span>No student records match the active filters.</span>
                     </td>
                   </tr>
@@ -1162,130 +1001,6 @@ const AdminDashboard = () => {
         </motion.div>
 
       </div>
-
-      {/* ----------------------------------------------------
-      // DIALOG COMPONENT: PREMIUM EDIT STUDENT POPUP MODAL
-      // ---------------------------------------------------- */}
-      <AnimatePresence>
-        {editingStudent && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-900 shadow-2xl max-w-md w-full p-6 relative overflow-hidden text-slate-800 dark:text-slate-200"
-            >
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-500 to-purple-500 animate-pulse" />
-              
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-900">
-                <div>
-                  <h3 className="font-black text-slate-850 dark:text-slate-100 text-sm tracking-wide font-sans">Modify Student Account</h3>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-0.5">Edit credentials for: {editingStudent.name}</p>
-                </div>
-                <button 
-                  onClick={() => setEditingStudent(null)}
-                  className="p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-350"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveStudent} className="space-y-4 py-4 text-xs font-bold">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] text-slate-450 uppercase tracking-wider block">Full Name</label>
-                  <input 
-                    type="text" 
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-850 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[10px] text-slate-455 uppercase tracking-wider block">Email Address</label>
-                  <input 
-                    type="email" 
-                    value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-850 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] text-slate-455 uppercase tracking-wider block">Plan Type</label>
-                    <select 
-                      value={editPlan}
-                      onChange={(e) => setEditPlan(e.target.value)}
-                      className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-850 bg-slate-55/50 dark:bg-slate-900 text-slate-800 dark:text-slate-105 focus:outline-none focus:border-indigo-500 cursor-pointer"
-                    >
-                      <option value="Premium Plan">Premium Plan</option>
-                      <option value="Free Trial">Free Trial</option>
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] text-slate-455 uppercase tracking-wider block">Status</label>
-                    <select 
-                      value={editStatus}
-                      onChange={(e) => setEditStatus(e.target.value)}
-                      className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-850 bg-slate-55/50 dark:bg-slate-900 text-slate-800 dark:text-slate-105 focus:outline-none focus:border-indigo-500 cursor-pointer"
-                    >
-                      <option value="Active">Active</option>
-                      <option value="Expired">Expired</option>
-                      <option value="Free Trial">Free Trial</option>
-                    </select>
-                  </div>
-                </div>
-
-                {editPlan === 'Premium Plan' && (
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] text-slate-455 uppercase tracking-wider block">Subscribed Subjects</label>
-                    <div className="grid grid-cols-2 gap-2 p-3 rounded-xl border border-slate-200 dark:border-slate-850 bg-slate-50 dark:bg-slate-900 max-h-36 overflow-y-auto">
-                      {['Telugu', 'Hindi', 'English', 'Maths', 'Physics', 'Chemistry', 'Biology', 'Social'].map(sub => {
-                        const isChecked = editSubjects.includes(sub);
-                        return (
-                          <label key={sub} className="flex items-center gap-2 text-xs font-semibold cursor-pointer text-slate-700 dark:text-slate-300">
-                            <input 
-                              type="checkbox" 
-                              checked={isChecked}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setEditSubjects([...editSubjects, sub]);
-                                } else {
-                                  setEditSubjects(editSubjects.filter(s => s !== sub));
-                                }
-                              }}
-                              className="rounded border-slate-300 text-indigo-650 focus:ring-indigo-500 w-3.5 h-3.5"
-                            />
-                            {sub === 'Social' ? 'Social Studies' : sub}
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-900 flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setEditingStudent(null)}
-                    className="py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-900 text-[11px]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="py-2.5 px-5 rounded-xl bg-indigo-650 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/10 transition-colors duration-150 text-[11px]"
-                  >
-                    Save Changes
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </AdminLayout>
   );
 };

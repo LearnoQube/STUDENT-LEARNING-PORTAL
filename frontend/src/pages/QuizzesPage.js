@@ -767,7 +767,7 @@ const QuizzesPage = () => {
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-0.5 text-[9.5px] font-black uppercase tracking-wider bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-100 dark:border-emerald-900/50 text-emerald-600 dark:text-emerald-450 px-2 py-0.5 rounded-md shadow-sm">
-                          ✓ Completed{quiz.is_competitive && quiz.attempt.position ? ` • #${quiz.attempt.position}` : ''}
+                          ✓ Completed{quiz.show_leaderboard !== false && quiz.attempt.position ? ` • #${quiz.attempt.position}` : ''}
                         </span>
                       )
                     )}

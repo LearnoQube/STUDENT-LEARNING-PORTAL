@@ -71,7 +71,8 @@ const AdminQuizzes = () => {
     subject: '',
     class: [],
     question_numbers: '',
-    visibility: 'Premium Only'
+    visibility: 'Premium Only',
+    show_leaderboard: true
   });
 
   const navigate = useNavigate();
@@ -529,6 +530,30 @@ const AdminQuizzes = () => {
     }
   };
 
+  const handleToggleQuizLeaderboard = async (quizId, currentlyShown) => {
+    const nextValue = !currentlyShown;
+    try {
+      const response = await fetch(`${getApiUrl()}/quizzes/${quizId}/leaderboard`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('token')}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ show_leaderboard: nextValue })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to update leaderboard setting');
+      }
+      setMessage(nextValue ? 'Leaderboard enabled for this quiz' : 'Leaderboard hidden for this quiz');
+      setQuizzes((prev) =>
+        prev.map((q) => (q.id === quizId ? { ...q, show_leaderboard: nextValue } : q))
+      );
+    } catch (error) {
+      setMessage('Error updating leaderboard setting: ' + error.message);
+    }
+  };
+
   const handleToggleQuizVisibility = async (quizId, currentVisibility) => {
     const nextVisibility = currentVisibility === 'Public' ? 'Premium Only' : 'Public';
     setDeletingQuizId(quizId);
@@ -736,6 +761,7 @@ const AdminQuizzes = () => {
         subject: quizInfo.subject,
         class: formatClassSelection(quizInfo.class),
         visibility: quizInfo.visibility,
+        show_leaderboard: quizInfo.show_leaderboard !== false,
         questions: extractedQuestions
       };
 
@@ -766,7 +792,8 @@ const AdminQuizzes = () => {
           subject: '',
           class: [],
           question_numbers: '',
-          visibility: 'Premium Only'
+          visibility: 'Premium Only',
+          show_leaderboard: true
         });
       }, 2000);
     } catch (error) {
@@ -929,6 +956,20 @@ const AdminQuizzes = () => {
                         <option value="Premium Only">Premium Only</option>
                         <option value="Public">Public (Free)</option>
                       </select>
+                    </div>
+
+                    <div className="form-group">
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          name="show_leaderboard"
+                          checked={quizInfo.show_leaderboard !== false}
+                          onChange={(e) => setQuizInfo((prev) => ({ ...prev, show_leaderboard: e.target.checked }))}
+                          disabled={loading}
+                          style={{ width: 'auto', margin: 0 }}
+                        />
+                        Show leaderboard &amp; ranks inside this quiz
+                      </label>
                     </div>
 
                     <div className="form-group">
@@ -1290,6 +1331,22 @@ const AdminQuizzes = () => {
                           {quiz.solutions_released ? 'Released to Everyone' : 'After All Submit'}
                         </span>
                       </p>
+                      <p>
+                        <strong>Leaderboard:</strong>{' '}
+                        <span
+                          style={{
+                            display: 'inline-block',
+                            padding: '2px 8px',
+                            borderRadius: '6px',
+                            fontSize: '11px',
+                            fontWeight: 'bold',
+                            background: quiz.show_leaderboard !== false ? 'rgba(16, 185, 129, 0.15)' : 'rgba(148, 163, 184, 0.2)',
+                            color: quiz.show_leaderboard !== false ? '#10b981' : '#94a3b8'
+                          }}
+                        >
+                          {quiz.show_leaderboard !== false ? 'Shown' : 'Hidden'}
+                        </span>
+                      </p>
                       {quiz.description && (
                         <p><strong>Description:</strong> {quiz.description}</p>
                       )}
@@ -1329,6 +1386,13 @@ const AdminQuizzes = () => {
                         disabled={deletingQuizId === quiz.id || loading}
                       >
                         🔓 Solutions
+                      </button>
+                      <button
+                        className="btn-enable"
+                        onClick={() => handleToggleQuizLeaderboard(quiz.id, quiz.show_leaderboard !== false)}
+                        disabled={deletingQuizId === quiz.id || loading}
+                      >
+                        {quiz.show_leaderboard !== false ? '🙈 Hide Leaderboard' : '🏆 Show Leaderboard'}
                       </button>
                       {quiz.is_competitive && quiz.scheduled_start_at && (
                         <button

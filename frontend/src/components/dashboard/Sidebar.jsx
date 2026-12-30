@@ -7,7 +7,6 @@ import {
   LayoutDashboard, 
   BookOpen, 
   ClipboardList, 
-  Trophy, 
   FileText, 
   CreditCard, 
   Settings, 
@@ -77,7 +76,6 @@ const Sidebar = ({ isCollapsed, setIsCollapsed, isMobileOpen, setIsMobileOpen })
         { name: 'Courses', path: '/student/videos', icon: BookOpen }, 
         { name: 'Tests', path: '/student/quizzes', icon: ClipboardList }, 
         { name: 'Study Materials', path: '/student/materials', icon: FileText },
-        { name: 'Leaderboard', path: '/student/leaderboard', icon: Trophy },
         { name: 'Subscription', path: '/student/subscription', icon: CreditCard },
         { name: 'Settings', path: '/student/settings', icon: Settings },
       ];

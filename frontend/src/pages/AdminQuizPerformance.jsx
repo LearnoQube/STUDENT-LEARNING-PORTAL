@@ -14,12 +14,13 @@ import {
   TrendingUp,
   RotateCcw,
   Eye,
+  EyeOff,
   Trophy,
   Clock
 } from 'lucide-react';
 import AdminLayout from '../layouts/AdminLayout';
 import { useDialog } from '../context/DialogContext';
-import { getApiUrl } from '../services/api';
+import { getApiUrl, quizAPI } from '../services/api';
 import { formatSubmissionDate } from '../utils/dateHelper';
 
 const formatTimeTaken = (seconds, timeTakenMs = null, showSubSecond = false) => {
@@ -62,6 +63,7 @@ const AdminQuizPerformance = () => {
   const [attempts, setAttempts] = useState([]);
   const [solutionsMeta, setSolutionsMeta] = useState({
     is_competitive: false,
+    show_leaderboard: true,
     solutions_released: false,
     all_submitted: false,
     submitted_count: 0,
@@ -73,6 +75,7 @@ const AdminQuizPerformance = () => {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [updatingSolutionRelease, setUpdatingSolutionRelease] = useState(false);
+  const [updatingLeaderboard, setUpdatingLeaderboard] = useState(false);
   const [updatingStudentSolutionId, setUpdatingStudentSolutionId] = useState(null);
   const [resettingAttemptId, setResettingAttemptId] = useState(null);
 
@@ -123,6 +126,7 @@ const AdminQuizPerformance = () => {
       setAttempts(attemptsData.attempts || []);
       setSolutionsMeta({
         is_competitive: Boolean(attemptsData.is_competitive),
+        show_leaderboard: attemptsData.show_leaderboard !== false,
         solutions_released: Boolean(attemptsData.solutions_released),
         all_submitted: Boolean(attemptsData.all_submitted),
         submitted_count: attemptsData.submitted_count ?? 0,
@@ -142,6 +146,26 @@ const AdminQuizPerformance = () => {
   useEffect(() => {
     loadData(false);
   }, [loadData]);
+
+  const handleToggleLeaderboard = async () => {
+    const nextValue = !solutionsMeta.show_leaderboard;
+    setUpdatingLeaderboard(true);
+    try {
+      await quizAPI.toggleLeaderboardVisibility(quizId, nextValue);
+      setSolutionsMeta((prev) => ({ ...prev, show_leaderboard: nextValue }));
+      showAlert(
+        nextValue
+          ? 'Leaderboard enabled for this quiz.'
+          : 'Leaderboard hidden for this quiz.',
+        'success'
+      );
+    } catch (err) {
+      const msg = err?.response?.data?.error || err.message || 'Failed to update leaderboard setting';
+      showAlert('Error updating leaderboard setting: ' + msg, 'error');
+    } finally {
+      setUpdatingLeaderboard(false);
+    }
+  };
 
   const handleToggleQuizSolutionsRelease = async () => {
     const nextReleased = !solutionsMeta.solutions_released;
@@ -513,6 +537,58 @@ const AdminQuizPerformance = () => {
           </div>
         )}
 
+        {/* Per-Quiz Leaderboard Visibility Control Bar */}
+        {!loading && !error && (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between !gap-3 sm:!gap-4 !p-4 sm:!p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
+            <div className="flex items-start gap-3">
+              <div
+                className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 border ${
+                  solutionsMeta.show_leaderboard
+                    ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/40 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {solutionsMeta.show_leaderboard ? <Trophy className="w-5 h-5" /> : <EyeOff className="w-5 h-5" />}
+              </div>
+              <div>
+                <p className="text-sm font-extrabold text-slate-800 dark:text-slate-100">
+                  {solutionsMeta.show_leaderboard
+                    ? 'Quiz Leaderboard Shown to Students'
+                    : 'Quiz Leaderboard Hidden from Students'}
+                </p>
+                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mt-0.5">
+                  {solutionsMeta.show_leaderboard
+                    ? 'Students can view their rank and quiz standings inside this quiz once results are published.'
+                    : 'Rank and standings are hidden for this quiz. Students only see their own score and review.'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={updatingLeaderboard}
+              onClick={handleToggleLeaderboard}
+              className={`inline-flex items-center justify-center gap-2 w-full sm:w-auto px-4 sm:px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider whitespace-nowrap border transition-all shrink-0 cursor-pointer disabled:opacity-50 ${
+                solutionsMeta.show_leaderboard
+                  ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200'
+                  : 'bg-indigo-600 border-indigo-600 text-white hover:bg-indigo-700 shadow-sm'
+              }`}
+            >
+              {solutionsMeta.show_leaderboard ? (
+                <>
+                  <EyeOff className="w-4 h-4" />
+                  {updatingLeaderboard ? 'Updating...' : 'Hide Leaderboard'}
+                </>
+              ) : (
+                <>
+                  <Trophy className="w-4 h-4" />
+                  {updatingLeaderboard ? 'Updating...' : 'Show Leaderboard'}
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
         {/* Main Attempts Container */}
         <div className="bg-white dark:bg-slate-900 rounded-2xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-saas overflow-hidden">
           {/* Toolbar */}
@@ -603,9 +679,7 @@ const AdminQuizPerformance = () => {
                 <table className="w-full min-w-[780px] border-collapse text-left text-xs font-sans">
                   <thead>
                     <tr className="bg-slate-50/80 dark:bg-slate-800/40 text-slate-500 uppercase tracking-widest text-[10px] font-black border-b border-slate-100 dark:border-slate-800 select-none">
-                      {isCompetitive && (
-                        <th className="py-3.5 px-4 text-center whitespace-nowrap">Rank</th>
-                      )}
+                      <th className="py-3.5 px-4 text-center whitespace-nowrap">Rank</th>
                       <th className="py-3.5 px-6">Student</th>
                       {isCompetitive && hasAnySlot && (
                         <th className="py-3.5 px-3 text-center whitespace-nowrap">Slot</th>
@@ -631,35 +705,33 @@ const AdminQuizPerformance = () => {
                           key={attempt.id}
                           className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                         >
-                          {isCompetitive && (
-                            <td className="py-4 px-4 text-center whitespace-nowrap">
-                              {attempt.position ? (
-                                <span
-                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black font-mono border ${
-                                    attempt.position === 1
-                                      ? 'bg-amber-100 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300'
-                                      : attempt.position === 2
-                                        ? 'bg-slate-200 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200'
-                                        : attempt.position === 3
-                                          ? 'bg-orange-100 dark:bg-orange-950/50 border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300'
-                                          : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                                  }`}
-                                  title={
-                                    attempt.is_tied
-                                      ? 'Tied on marks & time taken'
-                                      : attempt.tie_broken_by_time
-                                        ? 'Tie broken by time taken'
-                                        : undefined
-                                  }
-                                >
-                                  {attempt.position === 1 && <Trophy className="w-3 h-3" />}
-                                  #{attempt.position}
-                                </span>
-                              ) : (
-                                <span className="text-slate-400">—</span>
-                              )}
-                            </td>
-                          )}
+                          <td className="py-4 px-4 text-center whitespace-nowrap">
+                            {attempt.position ? (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-black font-mono border ${
+                                  attempt.position === 1
+                                    ? 'bg-amber-100 dark:bg-amber-950/50 border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300'
+                                    : attempt.position === 2
+                                      ? 'bg-slate-200 dark:bg-slate-700 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200'
+                                      : attempt.position === 3
+                                        ? 'bg-orange-100 dark:bg-orange-950/50 border-orange-300 dark:border-orange-800 text-orange-700 dark:text-orange-300'
+                                        : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                                }`}
+                                title={
+                                  attempt.is_tied
+                                    ? 'Tied on marks & time taken'
+                                    : attempt.tie_broken_by_time
+                                      ? 'Tie broken by time taken'
+                                      : undefined
+                                }
+                              >
+                                {attempt.position === 1 && <Trophy className="w-3 h-3" />}
+                                #{attempt.position}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
                           <td className="py-4 px-6 font-bold text-slate-800 dark:text-slate-100">
                             <button
                               type="button"
@@ -802,7 +874,7 @@ const AdminQuizPerformance = () => {
                           className="text-left min-w-0 cursor-pointer"
                         >
                           <div className="flex items-center gap-2 flex-wrap">
-                            {isCompetitive && attempt.position && (
+                            {attempt.position && (
                               <span className="px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-[10px] font-black font-mono">
                                 #{attempt.position}
                               </span>

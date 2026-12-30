@@ -83,6 +83,7 @@ CREATE TABLE quizzes (
   visibility VARCHAR(50) DEFAULT 'Premium Only',
   is_published BOOLEAN DEFAULT FALSE,
   is_competitive BOOLEAN DEFAULT FALSE,
+  show_leaderboard BOOLEAN NOT NULL DEFAULT TRUE,
   scheduled_start_at TIMESTAMPTZ,
   registration_end_at TIMESTAMPTZ,
   slot_capacity INT NOT NULL DEFAULT 50 CHECK (slot_capacity >= 1),

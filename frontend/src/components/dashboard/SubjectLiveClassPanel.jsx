@@ -69,7 +69,7 @@ const SubjectLiveClassPanel = ({ subject, onActiveCountChange }) => {
 
   const handleEdit = (item) => {
     navigate(`/admin/subject/${subjectSlug}/live/add`, {
-      state: { liveClass: item }
+      state: { liveClass: item, backTo: `/admin/subject/${subjectSlug}/live` }
     });
   };
 
@@ -154,7 +154,11 @@ const SubjectLiveClassPanel = ({ subject, onActiveCountChange }) => {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => navigate(`/admin/subject/${subjectSlug}/live/add`)}
+              onClick={() =>
+                navigate(`/admin/subject/${subjectSlug}/live/add`, {
+                  state: { backTo: `/admin/subject/${subjectSlug}/live` }
+                })
+              }
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white text-[11px] font-black tracking-wide shadow-sm transition-all"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -189,7 +193,11 @@ const SubjectLiveClassPanel = ({ subject, onActiveCountChange }) => {
             </p>
             <button
               type="button"
-              onClick={() => navigate(`/admin/subject/${subjectSlug}/live/add`)}
+              onClick={() =>
+                navigate(`/admin/subject/${subjectSlug}/live/add`, {
+                  state: { backTo: `/admin/subject/${subjectSlug}/live` }
+                })
+              }
               className="inline-flex items-center gap-1.5 py-2 px-4 rounded-xl bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-600 hover:to-red-700 text-white text-xs font-black tracking-wide shadow-sm transition-all"
             >
               <Plus className="w-3.5 h-3.5" />

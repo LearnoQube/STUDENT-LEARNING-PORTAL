@@ -16,7 +16,6 @@ import CoursesGrid from '../components/dashboard/CoursesGrid';
 import { 
   Play, 
   BookOpen, 
-  Trophy, 
   FileText, 
   ChevronRight,
   AlertCircle
@@ -132,7 +131,7 @@ const StudentDashboard = () => {
           />
 
           {/* Quick Action Navigation Buttons */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <button
               onClick={() => navigate('/student/quizzes')}
               className="flex items-center justify-between p-4 rounded-2xl bg-gradient-to-r from-indigo-500 to-indigo-600 text-white font-bold text-xs tracking-wide shadow-md shadow-indigo-500/10 hover:shadow-lg hover:shadow-indigo-500/20 transition-smooth group"
@@ -162,17 +161,6 @@ const StudentDashboard = () => {
               <div className="flex items-center gap-2">
                 <FileText className="w-4 h-4 group-hover:scale-110 transition-smooth" />
                 Study Materials
-              </div>
-              <ChevronRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition-smooth" />
-            </button>
-
-            <button
-              onClick={() => navigate('/student/leaderboard')}
-              className="flex items-center justify-between p-4 rounded-2xl bg-gradient-to-r from-cyan-500 to-cyan-600 text-white font-bold text-xs tracking-wide shadow-md shadow-cyan-500/10 hover:shadow-lg hover:shadow-cyan-500/20 transition-smooth group"
-            >
-              <div className="flex items-center gap-2">
-                <Trophy className="w-4 h-4 group-hover:scale-110 transition-smooth" />
-                View Leaderboard
               </div>
               <ChevronRight className="w-4 h-4 opacity-0 group-hover:opacity-100 transition-smooth" />
             </button>

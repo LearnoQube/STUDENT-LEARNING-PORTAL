@@ -763,7 +763,9 @@ const QuizPage = () => {
           </p>
 
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-2.5 leading-relaxed max-w-md mx-auto">
-            Marks, questions, answers, and rankings are hidden until all students in all slots complete the exam. Once published, you will see your marks, your position among all students who participated (ties broken by time taken), and the question review.
+            {quiz?.show_leaderboard === false
+              ? 'Marks, questions, and answers are hidden until all students in all slots complete the exam. Once published, you will see your marks and the question review.'
+              : 'Marks, questions, answers, and rankings are hidden until all students in all slots complete the exam. Once published, you will see your marks, your position among all students who participated (ties broken by time taken), and the question review.'}
           </p>
 
           {(totalAssigned > 0 || totalSlots > 0) && (
@@ -825,8 +827,10 @@ const QuizPage = () => {
     console.log('📈 Result isPassed:', result?.isPassed);
 
     const isCompetitiveQuiz = Boolean(quiz?.is_competitive);
+    const showQuizLeaderboard =
+      quiz?.show_leaderboard !== false && solutionsStatus?.showLeaderboard !== false;
     const hasSubSecondTieBreak = Boolean(
-      isCompetitiveQuiz &&
+      showQuizLeaderboard &&
       standings.some((s, idx, arr) => {
         if (idx === 0) return false;
         const prev = arr[idx - 1];
@@ -863,12 +867,12 @@ const QuizPage = () => {
                 </span>
               </div>
 
-              {/* Competitive Position / Rank Highlight */}
-              {isCompetitiveQuiz && ranking && (
+              {/* Individual Quiz Position / Rank Highlight */}
+              {showQuizLeaderboard && ranking && (
                 <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-50 to-indigo-50 dark:from-amber-950/30 dark:to-indigo-950/30 border border-amber-200/80 dark:border-amber-900/40 space-y-1.5">
                   <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-300">
                     <Trophy className="w-3.5 h-3.5" />
-                    Your Position
+                    Your Rank in This Quiz
                   </div>
                   <div className="flex items-baseline justify-center gap-1.5">
                     <span className="text-4xl font-black tracking-tight text-slate-900 dark:text-white leading-none">
@@ -948,27 +952,19 @@ const QuizPage = () => {
                 >
                   {fromDashboard ? 'Back to Dashboard' : 'Back to Assessments'}
                 </button>
-                {loginType !== 'quiz' && (
-                  <button
-                    onClick={() => navigate('/student/leaderboard')}
-                    className="w-full py-3 rounded-2xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white font-bold text-xs tracking-wide transition-smooth shadow-md"
-                  >
-                    View Rankings Board
-                  </button>
-                )}
               </div>
             </div>
           </div>
 
           {/* Right Column: Standings + Detailed Review Questions list (8 cols) */}
           <div className="lg:col-span-8 min-w-0 space-y-6">
-            {isCompetitiveQuiz && standings.length > 0 && (
+            {showQuizLeaderboard && standings.length > 0 && (
               <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-saas space-y-4 min-w-0">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                   <div>
                     <h3 className="font-black text-slate-800 dark:text-white text-lg tracking-tight font-sans flex items-center gap-2">
                       <Trophy className="w-5 h-5 text-amber-500" />
-                      Competitive Standings
+                      {isCompetitiveQuiz ? 'Competitive Standings' : 'Quiz Leaderboard'}
                     </h3>
                     <p className="text-xs font-semibold text-slate-400 dark:text-slate-500 mt-0.5">
                       All {standings.length} participated student{standings.length === 1 ? '' : 's'} ranked by marks (fastest time breaks ties)

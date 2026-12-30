@@ -1,6 +1,7 @@
 const {
   getQuizSolutionStatus,
   toPublicSolutionStatus,
+  isLeaderboardEnabled,
   sanitizeQuestionsForStudent,
   sanitizeResponsesForStudent,
   computeAttemptTimeTakenMs,
@@ -524,5 +525,25 @@ describe('quizSolutions helper', () => {
     // s1 uses latest attempt (10 marks, null time), s2 has 10 marks with valid time -> s2 ranks #1
     expect(result.byStudentId['s2'].position).toBe(1);
     expect(result.byStudentId['s1'].position).toBe(2);
+  });
+
+  test('isLeaderboardEnabled defaults to true and respects explicit false', () => {
+    expect(isLeaderboardEnabled(null)).toBe(true);
+    expect(isLeaderboardEnabled({})).toBe(true);
+    expect(isLeaderboardEnabled({ show_leaderboard: null })).toBe(true);
+    expect(isLeaderboardEnabled({ show_leaderboard: true })).toBe(true);
+    expect(isLeaderboardEnabled({ show_leaderboard: false })).toBe(false);
+  });
+
+  test('getQuizSolutionStatus and toPublicSolutionStatus expose showLeaderboard flag', async () => {
+    const supabase = createMockSupabase({
+      quiz: { id: 'q-lb-off', is_competitive: false, show_leaderboard: false, class: 'All Classes' },
+      users: [{ id: 's1', role: 'student', class: 'Class 10' }],
+      attempts: [{ quiz_id: 'q-lb-off', student_id: 's1', status: 'graded' }]
+    });
+
+    const status = await getQuizSolutionStatus(supabase, 'q-lb-off', 's1');
+    expect(status.showLeaderboard).toBe(false);
+    expect(toPublicSolutionStatus(status).showLeaderboard).toBe(false);
   });
 });

@@ -1,33 +1,26 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   GraduationCap,
-  Crown,
-  AlertTriangle,
   Search,
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
-  Pencil,
-  Trash2,
-  X,
   FileSpreadsheet,
   FileText,
   RefreshCw
 } from 'lucide-react';
 import AdminLayout from '../layouts/AdminLayout';
 import CustomSelect from '../components/dashboard/CustomSelect';
-import { useDialog } from '../context/DialogContext';
-import { analyticsAPI, userAPI } from '../services/api';
+import { analyticsAPI } from '../services/api';
 
 const VALID_SUBJECTS = ['TELUGU', 'HINDI', 'ENGLISH', 'SOCIAL', 'PHYSICS', 'CHEMISTRY', 'BIOLOGY', 'MATHS'];
 
 const AdminSubjectUsers = () => {
   const { subjectName } = useParams();
   const navigate = useNavigate();
-  const { showAlert } = useDialog();
 
   const currentSubject = (subjectName || '').toUpperCase();
   const subjectSlug = (subjectName || '').toLowerCase();
@@ -51,17 +44,6 @@ const AdminSubjectUsers = () => {
   const [sortOrder, setSortOrder] = useState('asc');
   const [currentPage, setCurrentPage] = useState(1);
   const rowsPerPage = 5;
-
-  // Edit modal state
-  const [editingStudent, setEditingStudent] = useState(null);
-  const [editName, setEditName] = useState('');
-  const [editEmail, setEditEmail] = useState('');
-  const [editPlan, setEditPlan] = useState('');
-  const [editStatus, setEditStatus] = useState('');
-
-  // Delete modal state
-  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
-  const [studentToDelete, setStudentToDelete] = useState(null);
 
   const loadStudents = useCallback(async (isRefresh = false) => {
     if (!isValid) return;
@@ -155,55 +137,14 @@ const AdminSubjectUsers = () => {
   const indexOfFirstRow = indexOfLastRow - rowsPerPage;
   const paginatedStudents = filteredStudents.slice(indexOfFirstRow, indexOfLastRow);
 
-  // Edit handlers
-  const handleEditClick = (student) => {
-    setEditingStudent(student);
-    setEditName(student.name);
-    setEditEmail(student.email);
-    setEditPlan(student.plan);
-    setEditStatus(student.status);
-  };
-
-  const handleSaveStudent = (e) => {
-    e.preventDefault();
-    setStudents((prev) =>
-      prev.map((s) => {
-        if (s.id === editingStudent.id) {
-          return {
-            ...s,
-            name: editName,
-            email: editEmail,
-            plan: editPlan,
-            status: editStatus,
-            attempts: editStatus === 'Expired' ? 0 : s.attempts,
-            performance: editStatus === 'Expired' ? 'N/A' : s.performance
-          };
-        }
-        return s;
-      })
-    );
-    setEditingStudent(null);
-  };
-
-  // Delete handlers
-  const triggerDeleteConfirm = (id, name) => {
-    setStudentToDelete({ id, name });
-    setIsDeleteOpen(true);
-  };
-
-  const handleConfirmDelete = async () => {
-    if (!studentToDelete) return;
-    try {
-      await userAPI.deleteUser(studentToDelete.id);
-      setStudents((prev) => prev.filter((s) => s.id !== studentToDelete.id));
-      showAlert(`Student "${studentToDelete.name}" has been successfully removed.`, 'success');
-    } catch (error) {
-      console.error('Failed to delete student:', error);
-      showAlert(error.response?.data?.error || 'Failed to remove student. Please try again.', 'error');
-    } finally {
-      setIsDeleteOpen(false);
-      setStudentToDelete(null);
-    }
+  // Navigate to full-page Student Details view
+  const handleViewStudent = (student) => {
+    navigate(`/admin/subject/${subjectSlug}/users/${student.id}`, {
+      state: {
+        student,
+        backTo: `/admin/subject/${subjectSlug}/users`
+      }
+    });
   };
 
   // Excel download CSV construct
@@ -507,20 +448,6 @@ const AdminSubjectUsers = () => {
                         </div>
                       </th>
                       <th className="py-4 px-6 font-extrabold">Email Address</th>
-                      <th className="py-4 px-6 font-extrabold">Subscription Status</th>
-                      <th className="py-4 px-6 font-extrabold">Plan Type</th>
-                      <th className="py-4 px-6 font-extrabold text-center">Quiz Attempts</th>
-                      <th className="py-4 px-6 font-extrabold text-center">Performance</th>
-                      <th
-                        onClick={() => handleSort('expiryDate')}
-                        className="py-4 px-6 font-extrabold cursor-pointer hover:text-slate-850 dark:hover:text-white transition-colors duration-150 group"
-                      >
-                        <div className="flex items-center gap-1.5">
-                          Expiry Date
-                          <ArrowUpDown className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 transition-opacity duration-150" />
-                        </div>
-                      </th>
-                      <th className="py-4 px-6 font-extrabold text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-900 text-slate-650 dark:text-slate-350 bg-white dark:bg-[#0f172a]/95">
@@ -528,7 +455,17 @@ const AdminSubjectUsers = () => {
                       paginatedStudents.map((student) => (
                         <tr
                           key={student.id}
-                          className="hover:bg-slate-50/50 dark:hover:bg-slate-900/35 transition-all duration-150"
+                          onClick={() => handleViewStudent(student)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleViewStudent(student);
+                            }
+                          }}
+                          tabIndex={0}
+                          role="button"
+                          aria-label={`View details for ${student.name}`}
+                          className="cursor-pointer hover:bg-indigo-50/40 dark:hover:bg-slate-900/50 focus:outline-none focus:bg-indigo-50/60 dark:focus:bg-slate-900/60 transition-all duration-150 group"
                         >
                           <td className="py-3.5 px-6 font-bold text-slate-850 dark:text-slate-200">
                             <div className="flex items-center gap-3">
@@ -540,66 +477,15 @@ const AdminSubjectUsers = () => {
                                   .substring(0, 2)
                                   .toUpperCase()}
                               </div>
-                              <span>{student.name}</span>
+                              <span className="group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                                {student.name}
+                              </span>
                             </div>
                           </td>
                           <td className="py-3.5 px-6 text-slate-550 dark:text-slate-400 font-medium">
-                            {student.email}
-                          </td>
-                          <td className="py-3.5 px-6">
-                            <span
-                              className={`inline-block px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-center w-20 ${
-                                student.status === 'Active'
-                                  ? 'bg-emerald-50 dark:bg-emerald-950/20 text-emerald-600 dark:text-emerald-450 border border-emerald-100 dark:border-emerald-900/30'
-                                  : student.status === 'Free Trial'
-                                  ? 'bg-amber-50 dark:bg-amber-955/20 text-amber-600 dark:text-amber-450 border border-amber-100 dark:border-amber-900/30'
-                                  : 'bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-450 border border-rose-100 dark:border-rose-900/30'
-                              }`}
-                            >
-                              {student.status}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-6 font-semibold">
-                            <span
-                              className={`inline-flex items-center gap-1 ${
-                                student.plan === 'Premium Plan'
-                                  ? 'text-indigo-600 dark:text-indigo-400'
-                                  : 'text-slate-500'
-                              }`}
-                            >
-                              {student.plan === 'Premium Plan' && (
-                                <Crown className="w-3.5 h-3.5 shrink-0 text-amber-500" />
-                              )}
-                              {student.plan}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-6 text-center font-bold font-mono">
-                            {student.attempts} attempts
-                          </td>
-                          <td className="py-3.5 px-6 text-center font-bold font-mono text-indigo-500">
-                            {student.performance}
-                          </td>
-                          <td className="py-3.5 px-6 text-slate-550 dark:text-slate-455 font-mono">
-                            {student.expiryDate || 'N/A'}
-                          </td>
-                          <td className="py-3.5 px-6 text-center">
-                            <div className="flex items-center justify-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleEditClick(student)}
-                                className="p-1.5 rounded-md hover:bg-indigo-50 dark:hover:bg-indigo-950/30 text-slate-500 hover:text-indigo-600 transition-colors duration-150"
-                                title="Edit student"
-                              >
-                                <Pencil className="w-4 h-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => triggerDeleteConfirm(student.id, student.name)}
-                                className="p-1.5 rounded-md hover:bg-rose-50 dark:hover:bg-rose-950/20 text-slate-500 hover:text-rose-650 transition-colors duration-150"
-                                title="Remove student"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="break-all sm:break-normal">{student.email}</span>
+                              <ChevronRight className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-indigo-500 group-hover:translate-x-0.5 transition-all shrink-0" />
                             </div>
                           </td>
                         </tr>
@@ -607,7 +493,7 @@ const AdminSubjectUsers = () => {
                     ) : (
                       <tr>
                         <td
-                          colSpan="8"
+                          colSpan="2"
                           className="py-12 text-center text-slate-400 dark:text-slate-500 font-semibold bg-slate-50/10"
                         >
                           <span>No cohort records match current filters.</span>
@@ -662,159 +548,6 @@ const AdminSubjectUsers = () => {
           )}
         </motion.div>
       </div>
-
-      {/* Edit Student Popup Modal */}
-      <AnimatePresence>
-        {editingStudent && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-900 shadow-2xl max-w-md w-full p-6 relative overflow-hidden text-slate-800 dark:text-slate-200"
-            >
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-500 to-purple-500 animate-pulse" />
-
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-900">
-                <div>
-                  <h3 className="font-black text-slate-850 dark:text-slate-100 text-sm tracking-wide font-sans">
-                    Modify Student Account
-                  </h3>
-                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mt-0.5">
-                    Edit credentials for: {editingStudent.name}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setEditingStudent(null)}
-                  className="p-1 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-350"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSaveStudent} className="space-y-4 py-4 text-xs font-bold">
-                <div className="space-y-1.5">
-                  <label className="text-[10px] text-slate-450 uppercase tracking-wider block">Full Name</label>
-                  <input
-                    type="text"
-                    value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-850 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[10px] text-slate-455 uppercase tracking-wider block">Email Address</label>
-                  <input
-                    type="email"
-                    value={editEmail}
-                    onChange={(e) => setEditEmail(e.target.value)}
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-850 bg-slate-50 dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:border-indigo-500"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] text-slate-455 uppercase tracking-wider block">Plan Type</label>
-                    <CustomSelect
-                      value={editPlan}
-                      onChange={setEditPlan}
-                      options={[
-                        { value: 'Premium Plan', label: 'Premium Plan' },
-                        { value: 'Free Trial', label: 'Free Trial' }
-                      ]}
-                      className="!py-2.5 bg-slate-50 dark:bg-slate-900 border-slate-205 dark:border-slate-850"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-[10px] text-slate-455 uppercase tracking-wider block">Status</label>
-                    <CustomSelect
-                      value={editStatus}
-                      onChange={setEditStatus}
-                      options={[
-                        { value: 'Active', label: 'Active' },
-                        { value: 'Expired', label: 'Expired' },
-                        { value: 'Free Trial', label: 'Free Trial' }
-                      ]}
-                      className="!py-2.5 bg-slate-50 dark:bg-slate-900 border-slate-205 dark:border-slate-850"
-                    />
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-slate-100 dark:border-slate-900 flex items-center justify-end gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setEditingStudent(null)}
-                    className="py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-555 hover:bg-slate-50 dark:hover:bg-slate-900 text-[11px]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="py-2.5 px-5 rounded-xl bg-indigo-650 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/10 transition-colors duration-150 text-[11px]"
-                  >
-                    Save Changes
-                  </button>
-                </div>
-              </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Delete Confirmation Modal */}
-      <AnimatePresence>
-        {isDeleteOpen && studentToDelete && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white dark:bg-slate-950 rounded-3xl border border-slate-200 dark:border-slate-900 shadow-2xl max-w-sm w-full p-6 relative overflow-hidden text-slate-800 dark:text-slate-200"
-            >
-              <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-rose-500 to-red-600" />
-
-              <div className="flex flex-col items-center text-center space-y-4 py-4">
-                <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/20 text-rose-600 dark:text-rose-400 border border-rose-100 dark:border-rose-900/30 flex items-center justify-center shadow-sm">
-                  <AlertTriangle className="w-6 h-6 stroke-[1.75]" />
-                </div>
-                <div>
-                  <h3 className="font-black text-slate-850 dark:text-slate-100 text-sm tracking-wide font-sans">
-                    Delete Student Confirmation
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-2 font-semibold leading-relaxed">
-                    Are you sure you want to remove student{' '}
-                    <strong className="text-slate-800 dark:text-white">"{studentToDelete.name}"</strong> from the{' '}
-                    {currentSubject} subscription cohort? This action is permanent and cannot be undone.
-                  </p>
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-900 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-center gap-2.5 sm:gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsDeleteOpen(false);
-                    setStudentToDelete(null);
-                  }}
-                  className="w-full sm:w-auto py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-900 text-xs font-bold transition-colors duration-150"
-                >
-                  Cancel, Keep
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmDelete}
-                  className="w-full sm:w-auto py-2.5 px-5 rounded-xl bg-rose-600 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white shadow-md shadow-rose-600/20 transition-all duration-150 text-xs font-bold"
-                >
-                  Yes, Remove
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </AdminLayout>
   );
 };

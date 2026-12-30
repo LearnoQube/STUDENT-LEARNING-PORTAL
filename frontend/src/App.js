@@ -12,7 +12,6 @@ import AdminDashboard from './pages/AdminDashboard';
 import StudentDashboard from './pages/StudentDashboard';
 import StudentVideos from './pages/StudentVideos';
 import StudentMaterials from './pages/StudentMaterials';
-import Leaderboard from './pages/Leaderboard';
 import QuizzesPage from './pages/QuizzesPage';
 import PublicQuizzes from './pages/PublicQuizzes';
 import QuizPage from './pages/QuizPage';
@@ -24,6 +23,7 @@ import AdminQuizzes from './pages/AdminQuizzes';
 import AdminVideos from './pages/AdminVideos';
 import AdminAnalytics from './pages/AdminAnalytics';
 import AdminUsers from './pages/AdminUsers';
+import AdminStudentDetail from './pages/AdminStudentDetail';
 import AdminSubjectPage from './pages/AdminSubjectPage';
 import AdminSubjectUsers from './pages/AdminSubjectUsers';
 import AdminSubjectVideos from './pages/AdminSubjectVideos';
@@ -40,6 +40,7 @@ import QuizCreate from './pages/QuizCreate';
 import LiveLinkCreate from './pages/LiveLinkCreate';
 import AdminQuizPerformance from './pages/AdminQuizPerformance';
 import AdminQuizQuestions from './pages/AdminQuizQuestions';
+import AdminQuizSlotRegistrations from './pages/AdminQuizSlotRegistrations';
 import AdminStudentResponse from './pages/AdminStudentResponse';
 import Navigation from './components/Navigation';
 import Footer from './components/Footer';
@@ -159,8 +160,10 @@ function AppContent() {
           <Route path="/admin/videos/:id" element={<ProtectedRoute component={<VideoPlayer />} requiredRole="admin" />} />
           <Route path="/admin/analytics" element={<ProtectedRoute component={<AdminAnalytics />} requiredRole="admin" />} />
           <Route path="/admin/users" element={<ProtectedRoute component={<AdminUsers />} requiredRole="admin" />} />
+          <Route path="/admin/students/:studentId" element={<ProtectedRoute component={<AdminStudentDetail />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName" element={<ProtectedRoute component={<AdminSubjectPage />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/users" element={<ProtectedRoute component={<AdminSubjectUsers />} requiredRole="admin" />} />
+          <Route path="/admin/subject/:subjectName/users/:studentId" element={<ProtectedRoute component={<AdminStudentDetail />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/videos" element={<ProtectedRoute component={<AdminSubjectVideos />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/videos/upload" element={<ProtectedRoute component={<VideoUpload />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/videos/:videoId" element={<ProtectedRoute component={<AdminSubjectVideoDetail />} requiredRole="admin" />} />
@@ -171,6 +174,7 @@ function AppContent() {
           <Route path="/admin/subject/:subjectName/quizzes/create" element={<ProtectedRoute component={<QuizCreate />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/quizzes/:quizId" element={<ProtectedRoute component={<AdminSubjectQuizDetail />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/quizzes/:quizId/questions" element={<ProtectedRoute component={<AdminQuizQuestions />} requiredRole="admin" />} />
+          <Route path="/admin/subject/:subjectName/quizzes/:quizId/registrations" element={<ProtectedRoute component={<AdminQuizSlotRegistrations />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/live" element={<ProtectedRoute component={<AdminSubjectLiveClasses />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/live/add" element={<ProtectedRoute component={<LiveLinkCreate />} requiredRole="admin" />} />
           <Route path="/admin/subject/:subjectName/quizzes/:quizId/performance" element={<ProtectedRoute component={<AdminQuizPerformance />} requiredRole="admin" />} />
@@ -184,7 +188,6 @@ function AppContent() {
           <Route path="/student/materials" element={<ProtectedRoute component={<StudentMaterials />} requiredRole="student" />} />
           <Route path="/student/quizzes" element={<ProtectedRoute component={<QuizzesPage />} requiredRole="student" allowQuizLogin={true} />} />
           <Route path="/student/quiz/:id" element={<ProtectedRoute component={<QuizPage />} requiredRole="student" allowQuizLogin={true} />} />
-          <Route path="/student/leaderboard" element={<ProtectedRoute component={<Leaderboard />} requiredRole="student" />} />
           <Route path="/student/settings" element={<ProtectedRoute component={<Settings />} requiredRole="student" />} />
           <Route path="/student/subscription" element={<ProtectedRoute component={<Subscription />} requiredRole="student" />} />
 

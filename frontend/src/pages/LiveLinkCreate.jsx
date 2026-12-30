@@ -56,6 +56,8 @@ const LiveLinkCreate = () => {
 
   const editingItem = location.state?.liveClass || null;
   const editingId = editingItem?.id || null;
+  const backTo = location.state?.backTo || `/admin/subject/${subjectSlug}`;
+  const isReturningToLiveList = backTo === `/admin/subject/${subjectSlug}/live`;
 
   const [form, setForm] = useState(() => {
     if (editingItem) {
@@ -181,11 +183,11 @@ const LiveLinkCreate = () => {
         <div className="flex items-center">
           <button
             type="button"
-            onClick={() => navigate(`/admin/subject/${subjectSlug}/live`)}
+            onClick={() => navigate(backTo)}
             className="flex items-center gap-1.5 py-2 px-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-indigo-600 dark:hover:text-indigo-400 font-bold text-xs transition-colors shadow-sm"
           >
             <ArrowLeft className="w-4 h-4" />
-            Back to {currentSubject}
+            {isReturningToLiveList ? 'Back to Live Classes' : `Back to ${currentSubject}`}
           </button>
         </div>
 
