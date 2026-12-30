@@ -12,7 +12,6 @@ import AdminDashboard from './pages/AdminDashboard';
 import StudentDashboard from './pages/StudentDashboard';
 import StudentVideos from './pages/StudentVideos';
 import StudentMaterials from './pages/StudentMaterials';
-import Leaderboard from './pages/Leaderboard';
 import QuizzesPage from './pages/QuizzesPage';
 import PublicQuizzes from './pages/PublicQuizzes';
 import QuizPage from './pages/QuizPage';
@@ -189,7 +188,6 @@ function AppContent() {
           <Route path="/student/materials" element={<ProtectedRoute component={<StudentMaterials />} requiredRole="student" />} />
           <Route path="/student/quizzes" element={<ProtectedRoute component={<QuizzesPage />} requiredRole="student" allowQuizLogin={true} />} />
           <Route path="/student/quiz/:id" element={<ProtectedRoute component={<QuizPage />} requiredRole="student" allowQuizLogin={true} />} />
-          <Route path="/student/leaderboard" element={<ProtectedRoute component={<Leaderboard />} requiredRole="student" />} />
           <Route path="/student/settings" element={<ProtectedRoute component={<Settings />} requiredRole="student" />} />
           <Route path="/student/subscription" element={<ProtectedRoute component={<Subscription />} requiredRole="student" />} />
 

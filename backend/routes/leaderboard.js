@@ -1,5 +1,6 @@
 const express = require('express');
 const supabase = require('../utils/supabase');
+const { authenticateToken, authorizeRole } = require('../middleware/auth');
 const { getQuizSolutionStatus } = require('../utils/quizSolutions');
 
 const router = express.Router();
@@ -29,8 +30,8 @@ const filterPublishedLeaderboardAttempts = async (attempts = []) => {
   });
 };
 
-// Get Leaderboard
-router.get('/', async (req, res) => {
+// Get Leaderboard (Admin Only — students see only individual quiz ranks inside each quiz)
+router.get('/', authenticateToken, authorizeRole(['admin']), async (req, res) => {
   try {
     // Query to get student rankings based on quiz performance
     const { data: rawData, error } = await supabase
@@ -85,8 +86,8 @@ router.get('/', async (req, res) => {
   }
 });
 
-// Get Student's Rank
-router.get('/student/:studentId', async (req, res) => {
+// Get Student's Rank (Admin Only — students see only individual quiz ranks inside each quiz)
+router.get('/student/:studentId', authenticateToken, authorizeRole(['admin']), async (req, res) => {
   try {
     const { data: rawData, error } = await supabase
       .from('quiz_attempts')

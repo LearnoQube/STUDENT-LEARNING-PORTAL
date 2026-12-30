@@ -148,6 +148,7 @@ const AdminSubjectQuizzes = () => {
               class: q.class || 'All Classes',
               visibility: q.visibility || 'Premium Only',
               solutions_released: Boolean(q.solutions_released),
+              show_leaderboard: q.show_leaderboard !== false,
               is_competitive: Boolean(q.is_competitive),
               scheduled_start_at: q.scheduled_start_at || null,
               registration_end_at: q.registration_end_at || null,

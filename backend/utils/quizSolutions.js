@@ -12,6 +12,12 @@ const isMissingColumnError = (error, columnName) => {
   );
 };
 
+const isLeaderboardEnabled = (quiz) => {
+  if (!quiz) return true;
+  if (quiz.show_leaderboard === undefined || quiz.show_leaderboard === null) return true;
+  return Boolean(quiz.show_leaderboard);
+};
+
 const isFinishedAttempt = (attempt) => {
   if (!attempt) return false;
   if (!attempt.status) return true;
@@ -249,6 +255,7 @@ async function getQuizSolutionStatus(supabase, quizOrId, studentId, options = {}
   if (!quiz) {
     return {
       isCompetitive: false,
+      showLeaderboard: true,
       canViewSolutions: false,
       resultsPublished: false,
       reason: 'quiz_not_found',
@@ -413,6 +420,7 @@ async function getQuizSolutionStatus(supabase, quizOrId, studentId, options = {}
 
   return {
     isCompetitive,
+    showLeaderboard: isLeaderboardEnabled(quiz),
     canViewSolutions,
     resultsPublished,
     reason,
@@ -437,6 +445,7 @@ async function getQuizSolutionStatus(supabase, quizOrId, studentId, options = {}
 function toPublicSolutionStatus(status) {
   return {
     isCompetitive: Boolean(status.isCompetitive),
+    showLeaderboard: status.showLeaderboard !== undefined ? Boolean(status.showLeaderboard) : true,
     canViewSolutions: Boolean(status.canViewSolutions),
     resultsPublished: status.resultsPublished !== undefined ? Boolean(status.resultsPublished) : Boolean(status.canViewSolutions),
     reason: status.reason,
@@ -532,6 +541,7 @@ function sanitizeResponsesForStudent(responses, canViewSolutions) {
 
 module.exports = {
   isMissingColumnError,
+  isLeaderboardEnabled,
   isFinishedAttempt,
   computeAttemptTimeTakenMs,
   computeAttemptTimeTakenSeconds,

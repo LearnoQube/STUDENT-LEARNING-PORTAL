@@ -263,7 +263,7 @@ const SubscriptionPaywallModal = ({
           icon: Sparkles,
           color: 'text-[#63F25C]',
           title: 'Interactive Quizzes & Tracking',
-          subtitle: 'Measure accuracy and climb the student leaderboard.'
+          subtitle: 'Measure accuracy and view your rank in each quiz.'
         },
         {
           icon: Zap,

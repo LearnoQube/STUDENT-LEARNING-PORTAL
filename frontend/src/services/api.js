@@ -105,6 +105,7 @@ export const quizAPI = {
   getAllAttempts: (quizId) => API.get(`/quizzes/${quizId}/all-attempts`),
   getQuizPermissions: (quizId) => API.get(`/quizzes/${quizId}/permissions`),
   toggleSolutionsRelease: (quizId, released) => API.put(`/quizzes/${quizId}/solutions-release`, { released }),
+  toggleLeaderboardVisibility: (quizId, showLeaderboard) => API.put(`/quizzes/${quizId}/leaderboard`, { show_leaderboard: showLeaderboard }),
   toggleStudentSolutions: (quizId, studentId, enabled) => API.put(`/quizzes/${quizId}/students/${studentId}/solutions`, { enabled }),
   deleteAttempt: (attemptId) => API.delete(`/quizzes/attempt/${attemptId}`),
   registerForQuiz: (quizId) => API.post(`/quizzes/${quizId}/register`),
@@ -115,12 +116,6 @@ export const quizAPI = {
     API.put(`/quizzes/${quizId}/registration-deadline`, { registration_end_at: registrationEndAt }),
   updateQuizSchedule: (quizId, scheduledStartAt) =>
     API.put(`/quizzes/${quizId}/schedule`, { scheduled_start_at: scheduledStartAt })
-};
-
-// Leaderboard APIs
-export const leaderboardAPI = {
-  getLeaderboard: () => API.get('/leaderboard'),
-  getStudentRank: (studentId) => API.get(`/leaderboard/student/${studentId}`)
 };
 
 // Subscription APIs

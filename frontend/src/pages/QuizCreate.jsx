@@ -50,6 +50,7 @@ const QuizCreate = () => {
   const [quizClasses, setQuizClasses] = useState(['All Classes']);
   const [quizVisibility, setQuizVisibility] = useState('Premium Only');
   const [isCompetitive, setIsCompetitive] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(true);
   const [scheduledStartAt, setScheduledStartAt] = useState('');
   const [slotCapacity, setSlotCapacity] = useState('50');
   const [slotGapMinutes, setSlotGapMinutes] = useState('15');
@@ -283,6 +284,7 @@ const QuizCreate = () => {
         status: 'Active',
         visibility: quizVisibility,
         is_competitive: isCompetitive,
+        show_leaderboard: showLeaderboard,
         scheduled_start_at: scheduledStartIso,
         slot_capacity: isCompetitive && scheduledStartIso ? parsedSlotCap : undefined,
         slot_gap_minutes: isCompetitive && scheduledStartIso ? parsedSlotGap : undefined
@@ -636,6 +638,7 @@ const QuizCreate = () => {
         status: 'Active',
         visibility: quizVisibility,
         is_competitive: isCompetitive,
+        show_leaderboard: showLeaderboard,
         scheduled_start_at: scheduledStartIso,
         slot_capacity: isCompetitive && scheduledStartIso ? parsedSlotCap : undefined,
         slot_gap_minutes: isCompetitive && scheduledStartIso ? parsedSlotGap : undefined
@@ -867,6 +870,22 @@ const QuizCreate = () => {
                   />
                   <label htmlFor="competitive-checkbox" className="text-xs font-black text-slate-750 dark:text-slate-300 cursor-pointer select-none">
                     Enable Competitive Quiz Mode
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 flex flex-col justify-end pb-2 sm:col-span-3">
+                <label className="text-[10px] text-slate-455 uppercase tracking-wider block mb-1">Quiz Leaderboard</label>
+                <div className="flex items-center gap-2.5 h-10">
+                  <input
+                    type="checkbox"
+                    id="show-leaderboard-checkbox"
+                    checked={showLeaderboard}
+                    onChange={(e) => setShowLeaderboard(e.target.checked)}
+                    className="w-4 h-4 cursor-pointer accent-indigo-650"
+                  />
+                  <label htmlFor="show-leaderboard-checkbox" className="text-xs font-black text-slate-750 dark:text-slate-300 cursor-pointer select-none">
+                    Display leaderboard &amp; individual ranks inside this quiz
                   </label>
                 </div>
               </div>

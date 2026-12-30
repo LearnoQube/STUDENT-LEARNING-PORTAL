@@ -7,6 +7,7 @@ const { extractTextFromDocument, parseQuestionsFromText, hasIncompleteVisualQues
 const { normalizeClassSelection, parseClassList, matchesStudentClass, getAcademicYear } = require('../utils/classHelper');
 const {
   isMissingColumnError,
+  isLeaderboardEnabled,
   isFinishedAttempt,
   computeAttemptTimeTakenMs,
   computeAttemptTimeTakenSeconds,
@@ -43,9 +44,26 @@ const REGISTRATION_MIGRATION_MSG =
 const DEADLINE_OVERRIDE_MIGRATION_MSG =
   "Database column 'quizzes.registration_end_at' is missing. Run database/migrations/2026_add_quiz_registration_deadline_override.sql in the Supabase SQL Editor.";
 
-const insertQuizWithSchemaFallback = async (payload, parsedStart, parsedSlot) => {
+const SHOW_LEADERBOARD_MIGRATION_MSG =
+  "Database column 'quizzes.show_leaderboard' is missing. Run database/migrations/2026_add_quiz_show_leaderboard.sql in the Supabase SQL Editor.";
+
+const insertQuizWithSchemaFallback = async (payload, parsedStart, parsedSlot, explicitShowLeaderboardFalse = false) => {
   let currentPayload = { ...payload };
   let res = await supabase.from('quizzes').insert([currentPayload]).select();
+
+  if (res.error && isMissingColumnError(res.error, 'show_leaderboard')) {
+    if (explicitShowLeaderboardFalse) {
+      return {
+        data: null,
+        error: {
+          message: SHOW_LEADERBOARD_MIGRATION_MSG
+        }
+      };
+    }
+    const { show_leaderboard: _lb, ...withoutLeaderboardCol } = currentPayload;
+    currentPayload = withoutLeaderboardCol;
+    res = await supabase.from('quizzes').insert([currentPayload]).select();
+  }
 
   if (
     res.error &&
@@ -401,7 +419,8 @@ const decorateQuizForAdmin = (quiz) => {
     ...quiz,
     visibility,
     is_premium: visibility !== 'Public',
-    solutions_released: Boolean(quiz.solutions_released)
+    solutions_released: Boolean(quiz.solutions_released),
+    show_leaderboard: isLeaderboardEnabled(quiz)
   });
 };
 
@@ -426,6 +445,7 @@ const redactLockedQuizForStudent = (quiz) => ({
   class: quiz.class,
   is_published: quiz.is_published,
   is_competitive: quiz.is_competitive,
+  show_leaderboard: isLeaderboardEnabled(quiz),
   visibility: normalizeVisibility(quiz.visibility),
   is_premium: true,
   is_locked: true,
@@ -494,6 +514,7 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
       questions,
       visibility,
       is_competitive,
+      show_leaderboard,
       scheduled_start_at,
       slot_capacity,
       slot_gap_minutes
@@ -531,6 +552,10 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
     const normalizedQuizClass = normalizeClassSelection(req.body.classes ?? req.body.class ?? req.body.quizClass);
     const normalizedVisibility = normalizeVisibility(visibility);
     const isComp = Boolean(is_competitive);
+    const explicitShowLeaderboardFalse = show_leaderboard === false || show_leaderboard === 'false';
+    const normalizedShowLeaderboard = show_leaderboard === undefined || show_leaderboard === null
+      ? true
+      : !explicitShowLeaderboardFalse && Boolean(show_leaderboard);
     const parsedStart = isComp
       ? parseScheduledStartAt(scheduled_start_at)
       : { value: null, error: null };
@@ -560,6 +585,7 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
       visibility: normalizedVisibility,
       is_published: true, // Manual quizzes are published immediately
       is_competitive: isComp,
+      show_leaderboard: normalizedShowLeaderboard,
       scheduled_start_at: parsedStart.value,
       slot_capacity: parsedSlot.capacity,
       slot_gap_minutes: parsedSlot.gapMinutes
@@ -568,7 +594,8 @@ router.post('/', authenticateToken, authorizeRole(['admin']), async (req, res) =
     const { data: quizData, error: quizError } = await insertQuizWithSchemaFallback(
       quizInsertPayload,
       parsedStart,
-      parsedSlot
+      parsedSlot,
+      explicitShowLeaderboardFalse
     );
 
     if (quizError) {
@@ -788,21 +815,24 @@ router.get('/', async (req, res) => {
           (competitiveQuizzes || []).map(async (q) => {
             const attempt = attemptsMap[q.id] || null;
             const registration = registrationsMap[q.id] || null;
+            const leaderboardEnabled = isLeaderboardEnabled(q);
             let decoratedAttempt = null;
 
             if (attempt) {
               const solStatus = await getQuizSolutionStatus(supabase, q, userId, { hasSubmitted: true });
               if (solStatus.resultsPublished) {
-                const rankingsResult = await fetchCompetitiveRankingsForQuiz(q.id, solStatus.registrationMap);
-                const standing = getStudentCompetitiveStanding(rankingsResult, userId);
+                let standing = null;
+                if (leaderboardEnabled) {
+                  const rankingsResult = await fetchCompetitiveRankingsForQuiz(q.id, solStatus.registrationMap);
+                  standing = getStudentCompetitiveStanding(rankingsResult, userId);
+                }
                 decoratedAttempt = {
                   id: attempt.id,
                   status: attempt.status,
                   is_passed: attempt.is_passed,
                   percentage: attempt.percentage,
                   results_published: true,
-                  position: standing?.position ?? null,
-                  total_participants: standing?.totalParticipants ?? null
+                  ...(standing ? { position: standing.position, total_participants: standing.totalParticipants } : {})
                 };
               } else {
                 decoratedAttempt = buildPendingCompetitiveAttempt(attempt);
@@ -811,6 +841,7 @@ router.get('/', async (req, res) => {
 
             return decorateCompetitiveQuizForStudent({
               ...q,
+              show_leaderboard: leaderboardEnabled,
               attempt: decoratedAttempt
             }, registration);
           })
@@ -876,29 +907,30 @@ router.get('/', async (req, res) => {
       }
 
       // Return class-matching non-competitive quizzes, marking unsubscribed ones as locked
-      const quizzes = candidateQuizzes
-        .filter(q => {
-          if (!q) return false;
+      const matchingQuizzes = candidateQuizzes.filter(q => {
+        if (!q) return false;
 
-          // Strictly do NOT show competitive quizzes in course login (show only in quiz portal login)
-          if (q.is_competitive) {
-            return false;
-          }
+        // Strictly do NOT show competitive quizzes in course login (show only in quiz portal login)
+        if (q.is_competitive) {
+          return false;
+        }
 
-          // Must be published OR explicitly permitted
-          const isExplicitlyPermitted = (permittedQuizzes || []).some(p => p.quiz_id === q.id);
-          if (!q.is_published && !isExplicitlyPermitted) {
-            return false;
-          }
+        // Must be published OR explicitly permitted
+        const isExplicitlyPermitted = (permittedQuizzes || []).some(p => p.quiz_id === q.id);
+        if (!q.is_published && !isExplicitlyPermitted) {
+          return false;
+        }
 
-          // Filter by class only if both student and quiz have specific class(es) assigned
-          if (!matchesStudentClass(q.class, studentClass)) {
-            return false;
-          }
+        // Filter by class only if both student and quiz have specific class(es) assigned
+        if (!matchesStudentClass(q.class, studentClass)) {
+          return false;
+        }
 
-          return true;
-        })
-        .map(q => {
+        return true;
+      });
+
+      const quizzes = await Promise.all(
+        matchingQuizzes.map(async (q) => {
           const hasAccess =
             isQuizPublic(q) || (isPaid && paidSubjects.some(s => subjectsMatch(s, q.subject)));
 
@@ -907,19 +939,29 @@ router.get('/', async (req, res) => {
           }
 
           const attempt = attemptsMap[q.id] || null;
+          const leaderboardEnabled = isLeaderboardEnabled(q);
+          let standing = null;
+          if (attempt && leaderboardEnabled) {
+            const rankingsResult = await fetchCompetitiveRankingsForQuiz(q.id, null);
+            standing = getStudentCompetitiveStanding(rankingsResult, userId);
+          }
+
           return {
             ...q,
             visibility: normalizeVisibility(q.visibility),
+            show_leaderboard: leaderboardEnabled,
             is_premium: !isQuizPublic(q),
             is_locked: false,
             attempt: attempt ? {
               id: attempt.id,
               status: attempt.status,
               is_passed: attempt.is_passed,
-              percentage: attempt.percentage
+              percentage: attempt.percentage,
+              ...(standing ? { position: standing.position, total_participants: standing.totalParticipants } : {})
             } : null
           };
-        });
+        })
+      );
 
       return res.json(quizzes);
     }
@@ -1413,6 +1455,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
         description: responseQuiz.description,
         subject: responseQuiz.subject,
         is_competitive: true,
+        show_leaderboard: isLeaderboardEnabled(quizData),
         is_published: responseQuiz.is_published,
         time_limit_minutes: responseQuiz.time_limit_minutes,
         has_submitted: true,
@@ -1438,6 +1481,7 @@ router.get('/:id', authenticateToken, async (req, res) => {
 
     res.json({
       ...responseQuiz,
+      show_leaderboard: isLeaderboardEnabled(quizData),
       results_published: Boolean(solStatus.resultsPublished),
       questions: safeQuestions,
       solutionsStatus: toPublicSolutionStatus(solStatus)
@@ -1708,10 +1752,12 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
 
     // For competitive quizzes: hide marks, percentage, pass/fail, time taken, ranking,
     // questions, and responses until ALL students in ALL slots finish (or admin releases).
+    const leaderboardEnabled = isLeaderboardEnabled(quizData);
     if (quizData.is_competitive && !solStatus.resultsPublished) {
       return res.json({
         message: 'Quiz submitted successfully. Results will be published after everyone finishes the exam.',
         resultsPublished: false,
+        show_leaderboard: leaderboardEnabled,
         attempt: buildPendingCompetitiveAttempt(updatedAttempt[0]),
         result: null,
         responses: [],
@@ -1723,7 +1769,7 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
 
     let ranking = null;
     let standings = [];
-    if (quizData.is_competitive && solStatus.resultsPublished) {
+    if (solStatus.resultsPublished && leaderboardEnabled) {
       const rankingsResult = await fetchCompetitiveRankingsForQuiz(quizId, solStatus.registrationMap);
       ranking = getStudentCompetitiveStanding(rankingsResult, req.user.id);
       standings = toPublicCompetitiveStandings(rankingsResult, req.user.id);
@@ -1734,6 +1780,7 @@ router.post('/:id/submit', authenticateToken, authorizeRole(['student']), async 
     const resultPayload = {
       message: 'Quiz submitted successfully',
       resultsPublished: true,
+      show_leaderboard: leaderboardEnabled,
       attempt: normalizeAttempt(updatedAttempt[0]),
       result: {
         totalMarks,
@@ -1855,9 +1902,11 @@ router.get('/:id/my-attempts', authenticateToken, authorizeRole(['student', 'adm
 
       // For competitive quizzes: do not expose marks, percentage, pass/fail, time taken,
       // ranking, or responses until all students in all slots finish (or admin releases).
+      const leaderboardEnabled = Boolean(solStatus.showLeaderboard);
       if (!isAdmin && solStatus.isCompetitive && !solStatus.resultsPublished) {
         return res.json([{
           resultsPublished: false,
+          show_leaderboard: leaderboardEnabled,
           attempt: buildPendingCompetitiveAttempt(latestAttempt),
           result: null,
           responses: [],
@@ -1879,7 +1928,7 @@ router.get('/:id/my-attempts', authenticateToken, authorizeRole(['student', 'adm
 
       let ranking = null;
       let standings = [];
-      if (solStatus.isCompetitive && (solStatus.resultsPublished || isAdmin)) {
+      if ((solStatus.resultsPublished || isAdmin) && (isAdmin || leaderboardEnabled)) {
         const rankingsResult = await fetchCompetitiveRankingsForQuiz(req.params.id, solStatus.registrationMap);
         ranking = getStudentCompetitiveStanding(rankingsResult, req.user.id);
         standings = toPublicCompetitiveStandings(rankingsResult, req.user.id);
@@ -1906,12 +1955,14 @@ router.get('/:id/my-attempts', authenticateToken, authorizeRole(['student', 'adm
         timeTaken: result.timeTaken,
         canViewSolutions: solStatus.canViewSolutions,
         resultsPublished: solStatus.resultsPublished,
+        showLeaderboard: leaderboardEnabled,
         position: ranking?.position ?? null,
         result
       });
 
       res.json([{
         resultsPublished: true,
+        show_leaderboard: leaderboardEnabled,
         attempt: normalizeAttempt(latestAttempt),
         result,
         ranking,
@@ -1968,9 +2019,9 @@ router.get('/:id/all-attempts', authenticateToken, authorizeRole(['admin']), asy
       { isAdmin: true }
     );
 
-    const rankingsResult = solStatus.isCompetitive
-      ? computeCompetitiveRankings(attempts || [], { registrationMap: solStatus.registrationMap })
-      : null;
+    const rankingsResult = computeCompetitiveRankings(attempts || [], {
+      registrationMap: solStatus.registrationMap
+    });
 
     const enrichedAttempts = (attempts || []).map((a) => {
       const rankingEntry = rankingsResult ? rankingsResult.byStudentId[a.student_id] : null;
@@ -1990,21 +2041,20 @@ router.get('/:id/all-attempts', authenticateToken, authorizeRole(['admin']), asy
       };
     });
 
-    if (solStatus.isCompetitive) {
-      enrichedAttempts.sort((a, b) => {
-        const aPos = a.position ?? Infinity;
-        const bPos = b.position ?? Infinity;
-        if (aPos !== bPos) return aPos - bPos;
-        const aTime = a.time_taken_ms ?? Infinity;
-        const bTime = b.time_taken_ms ?? Infinity;
-        return aTime - bTime;
-      });
-    }
+    enrichedAttempts.sort((a, b) => {
+      const aPos = a.position ?? Infinity;
+      const bPos = b.position ?? Infinity;
+      if (aPos !== bPos) return aPos - bPos;
+      const aTime = a.time_taken_ms ?? Infinity;
+      const bTime = b.time_taken_ms ?? Infinity;
+      return aTime - bTime;
+    });
 
     res.json({
       attempts: enrichedAttempts,
       responses: allResponses,
       is_competitive: solStatus.isCompetitive,
+      show_leaderboard: Boolean(solStatus.showLeaderboard),
       solutions_released: solStatus.solutionsReleased,
       all_submitted: solStatus.allSubmitted,
       submitted_count: solStatus.submittedCount,
@@ -2271,7 +2321,7 @@ router.post('/extract-visual', authenticateToken, authorizeRole(['admin']), asyn
 // Create Quiz from Extracted Questions
 router.post('/from-document', authenticateToken, authorizeRole(['admin']), async (req, res) => {
   try {
-    const { title, description, passing_score, time_limit_minutes, subject, questions, visibility, is_competitive, scheduled_start_at, slot_capacity, slot_gap_minutes } = req.body;
+    const { title, description, passing_score, time_limit_minutes, subject, questions, visibility, is_competitive, show_leaderboard, scheduled_start_at, slot_capacity, slot_gap_minutes } = req.body;
 
     if (!title || !questions || questions.length === 0) {
       return res.status(400).json({ error: 'Title and questions are required' });
@@ -2296,6 +2346,10 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
     const normalizedQuizClass = normalizeClassSelection(req.body.classes ?? req.body.class ?? req.body.quizClass);
     const normalizedVisibility = normalizeVisibility(visibility);
     const isComp = Boolean(is_competitive);
+    const explicitShowLeaderboardFalse = show_leaderboard === false || show_leaderboard === 'false';
+    const normalizedShowLeaderboard = show_leaderboard === undefined || show_leaderboard === null
+      ? true
+      : !explicitShowLeaderboardFalse && Boolean(show_leaderboard);
     const parsedStart = isComp
       ? parseScheduledStartAt(scheduled_start_at)
       : { value: null, error: null };
@@ -2325,6 +2379,7 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
       visibility: normalizedVisibility,
       is_published: true,
       is_competitive: isComp,
+      show_leaderboard: normalizedShowLeaderboard,
       scheduled_start_at: parsedStart.value,
       slot_capacity: parsedSlot.capacity,
       slot_gap_minutes: parsedSlot.gapMinutes
@@ -2334,7 +2389,8 @@ router.post('/from-document', authenticateToken, authorizeRole(['admin']), async
     const { data: quizData, error: quizError } = await insertQuizWithSchemaFallback(
       fromDocPayload,
       parsedStart,
-      parsedSlot
+      parsedSlot,
+      explicitShowLeaderboardFalse
     );
 
     if (quizError) {
@@ -2822,6 +2878,42 @@ router.put('/:id/students/:studentId/solutions', authenticateToken, authorizeRol
       quiz_id: quizId,
       student_id: studentId,
       solutions_enabled: enabled
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin: Show or hide leaderboard rankings for a specific quiz
+router.put('/:id/leaderboard', authenticateToken, authorizeRole(['admin']), async (req, res) => {
+  try {
+    const quizId = req.params.id;
+    const rawVal = req.body?.show_leaderboard;
+    const showLeaderboard = rawVal === undefined ? true : Boolean(rawVal);
+
+    const { data, error } = await supabase
+      .from('quizzes')
+      .update({ show_leaderboard: showLeaderboard, updated_at: new Date() })
+      .eq('id', quizId)
+      .select();
+
+    if (error) {
+      if (isMissingColumnError(error, 'show_leaderboard')) {
+        return res.status(400).json({ error: SHOW_LEADERBOARD_MIGRATION_MSG });
+      }
+      return res.status(400).json({ error: error.message });
+    }
+
+    if (!data || data.length === 0) {
+      return res.status(404).json({ error: 'Quiz not found' });
+    }
+
+    res.json({
+      message: showLeaderboard
+        ? 'Leaderboard enabled for this quiz.'
+        : 'Leaderboard hidden for this quiz.',
+      show_leaderboard: Boolean(data[0].show_leaderboard),
+      quiz: decorateQuizForAdmin(data[0])
     });
   } catch (err) {
     res.status(500).json({ error: err.message });

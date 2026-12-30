@@ -38,7 +38,6 @@ const Settings = () => {
   // Notification States
   const [emailAlerts, setEmailAlerts] = useState(true);
   const [quizReminders, setQuizReminders] = useState(true);
-  const [leaderboardUpdates, setLeaderboardUpdates] = useState(false);
 
   // Subscription Details state (initialized from localStorage cache, then refreshed from backend)
   const [subscribedSubjects, setSubscribedSubjects] = useState(() => {
@@ -399,23 +398,6 @@ const Settings = () => {
                       type="checkbox" 
                       checked={quizReminders}
                       onChange={() => setQuizReminders(!quizReminders)}
-                      className="sr-only peer" 
-                    />
-                    <div className="w-11 h-6 bg-slate-200 dark:bg-slate-800 rounded-full peer peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-900/30 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-slate-300 dark:after:border-slate-700 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-655"></div>
-                  </label>
-                </div>
-
-                {/* Leaderboard updates Switch */}
-                <div className="flex items-center justify-between py-4 border-t border-slate-100 dark:border-slate-800">
-                  <div className="space-y-0.5 max-w-sm">
-                    <span className="block text-xs font-bold text-slate-800 dark:text-slate-200">Rank movement updates</span>
-                    <p className="text-[10px] text-slate-400 dark:text-slate-500 leading-normal font-semibold">Notify weekly if you climb or drop on your peer leaderboard rank.</p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input 
-                      type="checkbox" 
-                      checked={leaderboardUpdates}
-                      onChange={() => setLeaderboardUpdates(!leaderboardUpdates)}
                       className="sr-only peer" 
                     />
                     <div className="w-11 h-6 bg-slate-200 dark:bg-slate-800 rounded-full peer peer-focus:ring-4 peer-focus:ring-indigo-300 dark:peer-focus:ring-indigo-900/30 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-slate-300 dark:after:border-slate-700 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-655"></div>

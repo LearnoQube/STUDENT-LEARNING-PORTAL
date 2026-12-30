@@ -15,11 +15,12 @@ import {
   Globe,
   Lock,
   CheckCircle2,
-  Eye
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import AdminLayout from '../layouts/AdminLayout';
 import { useDialog } from '../context/DialogContext';
-import { getApiUrl } from '../services/api';
+import { getApiUrl, quizAPI } from '../services/api';
 import { formatSubmissionDate } from '../utils/dateHelper';
 
 const VALID_SUBJECTS = ['TELUGU', 'HINDI', 'ENGLISH', 'SOCIAL', 'PHYSICS', 'CHEMISTRY', 'BIOLOGY', 'MATHS'];
@@ -45,6 +46,7 @@ const normalizeQuiz = (q, attemptsCount = 0) => {
     class: q.class || 'All Classes',
     visibility: q.visibility || 'Premium Only',
     solutions_released: Boolean(q.solutions_released),
+    show_leaderboard: q.show_leaderboard !== false,
     is_competitive: Boolean(q.is_competitive),
     scheduled_start_at: q.scheduled_start_at || null,
     registration_end_at: q.registration_end_at || null,
@@ -85,6 +87,7 @@ const AdminSubjectQuizDetail = () => {
   const [loading, setLoading] = useState(!hasInitialQuiz);
   const [error, setError] = useState('');
   const [updatingVisibility, setUpdatingVisibility] = useState(false);
+  const [updatingLeaderboard, setUpdatingLeaderboard] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const loadQuiz = useCallback(async () => {
@@ -167,6 +170,27 @@ const AdminSubjectQuizDetail = () => {
       showAlert('Error updating visibility: ' + err.message, 'error');
     } finally {
       setUpdatingVisibility(false);
+    }
+  };
+
+  const handleToggleLeaderboard = async () => {
+    if (!quiz || updatingLeaderboard) return;
+    const nextValue = quiz.show_leaderboard === false;
+    setUpdatingLeaderboard(true);
+    try {
+      await quizAPI.toggleLeaderboardVisibility(quiz.id, nextValue);
+      setQuiz((prev) => ({ ...prev, show_leaderboard: nextValue }));
+      showAlert(
+        nextValue
+          ? 'Leaderboard enabled for this quiz. Students can see their rank inside the quiz.'
+          : 'Leaderboard hidden for this quiz. Students will not see ranks or standings.',
+        'success'
+      );
+    } catch (err) {
+      const msg = err?.response?.data?.error || err.message || 'Failed to update leaderboard setting';
+      showAlert('Error updating leaderboard setting: ' + msg, 'error');
+    } finally {
+      setUpdatingLeaderboard(false);
     }
   };
 
@@ -425,6 +449,33 @@ const AdminSubjectQuizDetail = () => {
                       </span>
                     </div>
                   </div>
+
+                  {/* Quiz Leaderboard */}
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 p-4 space-y-2">
+                    <span className="flex items-center gap-1.5 text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                      <Trophy className="w-3.5 h-3.5" />
+                      Quiz Leaderboard
+                    </span>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={handleToggleLeaderboard}
+                        disabled={updatingLeaderboard}
+                        title="Click to show or hide leaderboard for this quiz"
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider transition-opacity hover:opacity-80 disabled:opacity-50 cursor-pointer ${
+                          quiz.show_leaderboard !== false
+                            ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900/40'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {updatingLeaderboard
+                          ? 'Updating...'
+                          : quiz.show_leaderboard !== false
+                          ? 'Shown'
+                          : 'Hidden'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Actions */}
@@ -467,6 +518,15 @@ const AdminSubjectQuizDetail = () => {
                     >
                       {isPublic ? <Lock className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
                       {isPublic ? 'Make Premium Only' : 'Make Free (Public)'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleLeaderboard}
+                      disabled={updatingLeaderboard}
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-black tracking-wide transition-colors disabled:opacity-50"
+                    >
+                      {quiz.show_leaderboard !== false ? <EyeOff className="w-4 h-4" /> : <Trophy className="w-4 h-4" />}
+                      {quiz.show_leaderboard !== false ? 'Hide Leaderboard' : 'Show Leaderboard'}
                     </button>
                     <button
                       type="button"
