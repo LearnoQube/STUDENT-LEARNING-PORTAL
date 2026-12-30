@@ -1,9 +1,14 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Trophy, Calendar, HelpCircle } from 'lucide-react';
+import { Trophy, Calendar, HelpCircle, ChevronDown, ArrowRight, RotateCcw, Award } from 'lucide-react';
 
 const TopQuizzes = ({ quizzes = [], loading = false }) => {
   const navigate = useNavigate();
+  const [expandedId, setExpandedId] = useState(null);
+
+  const toggleExpand = (id) => {
+    setExpandedId((prev) => (prev === id ? null : id));
+  };
 
   const getSubjectColor = (subject) => {
     const colors = {
@@ -33,7 +38,7 @@ const TopQuizzes = ({ quizzes = [], loading = false }) => {
   }
 
   return (
-    <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-saas hover:border-slate-300 transition-smooth flex flex-col h-[380px]">
+    <div className="bg-white rounded-3xl p-6 border border-slate-200/80 shadow-saas hover:border-slate-300 transition-smooth flex flex-col min-h-[380px]">
       {/* Header */}
       <div className="flex items-center justify-between pb-4 border-b border-slate-100 shrink-0">
         <div>
@@ -46,70 +51,125 @@ const TopQuizzes = ({ quizzes = [], loading = false }) => {
       </div>
 
       {/* Body Table Content */}
-      <div className="flex-1 flex flex-col justify-center py-2 overflow-hidden">
+      <div className="flex-1 flex flex-col justify-center py-2">
         {quizzes.length > 0 ? (
-          <div className="overflow-x-auto w-full">
+          <div className="w-full">
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-100 text-[10px] font-bold text-slate-400 tracking-wider uppercase">
-                  <th className="py-3 px-2">Rank</th>
-                  <th className="py-3 px-4">Quiz Name</th>
-                  <th className="py-3 px-4">Subject</th>
-                  <th className="py-3 px-4 text-center">Score</th>
-                  <th className="py-3 px-4 text-center">Attempts</th>
-                  <th className="py-3 px-2 text-right">Date</th>
+                  <th className="py-3 px-2 w-14">Rank</th>
+                  <th className="py-3 px-3">Quiz Name</th>
+                  <th className="py-3 px-2 text-right">Subject</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {quizzes.map((quiz, index) => (
-                  <tr key={quiz.id} className="hover:bg-slate-50/50 transition-smooth group">
-                    {/* Rank Badge */}
-                    <td className="py-3 px-2">
-                      <span className={`flex items-center justify-center w-6 h-6 rounded-lg text-xs font-black shadow-md ${getRankBadge(index)}`}>
-                        {index + 1}
-                      </span>
-                    </td>
-                    
-                    {/* Quiz Name */}
-                    <td className="py-3 px-4">
-                      <button
-                        onClick={() => quiz.quizId && navigate(`/student/quiz/${quiz.quizId}`, { state: { from: 'dashboard' } })}
-                        className="text-left font-bold text-slate-800 hover:text-indigo-600 hover:underline transition-smooth text-sm max-w-[200px] truncate font-sans focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded-md"
+                {quizzes.map((quiz, index) => {
+                  const isExpanded = expandedId === quiz.id;
+                  return (
+                    <React.Fragment key={quiz.id}>
+                      <tr
+                        onClick={() => toggleExpand(quiz.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleExpand(quiz.id);
+                          }
+                        }}
+                        tabIndex={0}
+                        role="button"
+                        aria-expanded={isExpanded}
+                        aria-label={`${isExpanded ? 'Hide' : 'Show'} details for ${quiz.quizName}`}
+                        className={`cursor-pointer transition-smooth group focus:outline-none focus-visible:bg-indigo-50/60 ${
+                          isExpanded ? 'bg-indigo-50/40' : 'hover:bg-slate-50/70'
+                        }`}
                       >
-                        {quiz.quizName}
-                      </button>
-                    </td>
+                        {/* Rank Badge */}
+                        <td className="py-3 px-2">
+                          <span className={`flex items-center justify-center w-6 h-6 rounded-lg text-xs font-black shadow-md ${getRankBadge(index)}`}>
+                            {index + 1}
+                          </span>
+                        </td>
 
-                    {/* Subject Badge */}
-                    <td className="py-3 px-4">
-                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getSubjectColor(quiz.subject)}`}>
-                        {quiz.subject}
-                      </span>
-                    </td>
+                        {/* Quiz Name */}
+                        <td className="py-3 px-3">
+                          <span className="block font-bold text-slate-800 group-hover:text-indigo-600 transition-smooth text-sm max-w-[200px] sm:max-w-[260px] truncate font-sans">
+                            {quiz.quizName}
+                          </span>
+                        </td>
 
-                    {/* Score */}
-                    <td className="py-3 px-4 text-center">
-                      <span className="font-extrabold text-sm text-slate-800 font-sans">
-                        {quiz.score}%
-                      </span>
-                    </td>
+                        {/* Subject Badge + Expand Chevron */}
+                        <td className="py-3 px-2 text-right">
+                          <div className="inline-flex items-center justify-end gap-2">
+                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${getSubjectColor(quiz.subject)}`}>
+                              {quiz.subject}
+                            </span>
+                            <ChevronDown
+                              className={`w-4 h-4 text-slate-400 transition-transform duration-200 shrink-0 ${
+                                isExpanded ? 'rotate-180 text-indigo-500' : 'group-hover:text-indigo-500'
+                              }`}
+                            />
+                          </div>
+                        </td>
+                      </tr>
 
-                    {/* Attempts */}
-                    <td className="py-3 px-4 text-center">
-                      <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold">
-                        {quiz.attempts}
-                      </span>
-                    </td>
+                      {isExpanded && (
+                        <tr className="bg-slate-50/60">
+                          <td colSpan="3" className="px-3 pb-4 pt-2">
+                            <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 space-y-3 shadow-sm">
+                              <div className="grid grid-cols-3 gap-2.5">
+                                <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+                                  <span className="flex items-center gap-1 text-[9px] font-black text-slate-400 uppercase tracking-wider">
+                                    <Award className="w-3 h-3" />
+                                    Score
+                                  </span>
+                                  <span className="block mt-1 font-extrabold text-sm text-slate-800 font-sans">
+                                    {quiz.score}%
+                                  </span>
+                                </div>
 
-                    {/* Date */}
-                    <td className="py-3 px-2 text-right">
-                      <div className="flex items-center justify-end gap-1.5 text-xs text-slate-400 font-semibold font-sans">
-                        <Calendar className="w-3.5 h-3.5" />
-                        {quiz.date}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                                <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+                                  <span className="flex items-center gap-1 text-[9px] font-black text-slate-400 uppercase tracking-wider">
+                                    <RotateCcw className="w-3 h-3" />
+                                    Attempts
+                                  </span>
+                                  <span className="block mt-1 font-extrabold text-sm text-slate-800 font-sans">
+                                    {quiz.attempts}
+                                  </span>
+                                </div>
+
+                                <div className="rounded-xl bg-slate-50 border border-slate-100 px-3 py-2">
+                                  <span className="flex items-center gap-1 text-[9px] font-black text-slate-400 uppercase tracking-wider">
+                                    <Calendar className="w-3 h-3" />
+                                    Date
+                                  </span>
+                                  <span className="block mt-1 font-bold text-xs text-slate-600 font-sans">
+                                    {quiz.date}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {quiz.quizId && (
+                                <div className="flex justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      navigate(`/student/quiz/${quiz.quizId}`, { state: { from: 'dashboard' } });
+                                    }}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold transition-colors shadow-sm"
+                                  >
+                                    Open Quiz
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
               </tbody>
             </table>
           </div>
